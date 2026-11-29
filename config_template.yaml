@@ -61,7 +61,7 @@ computer:
         - "MAIN_DRIVE/Development"
         - "EXTERNAL_DRIVE/Development"
 
-    # Example: Using drive placeholders with cloud storage
+    # Example: A local folder mirrored to a cloud drive (computer <-> cloud)
     - folders:
         - "MAIN_DRIVE/Documents"
         - "GOOGLE_DRIVE/Documents"
