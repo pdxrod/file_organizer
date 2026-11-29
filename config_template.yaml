@@ -46,8 +46,7 @@ computer:
     # Replace the placeholder paths with your real ones. Paths look
     # different on each platform (replace 'janedoe' with your user name):
     #   macOS:    MAIN_DRIVE: "/Users/janedoe"
-    #   Windows:  MAIN_DRIVE: "C:/Users/janedoe"  (or "/c/Users/janedoe"
-    #             when you run under Git Bash)
+    #   Windows:  MAIN_DRIVE: "C:/Users/janedoe"
     #   Linux:    MAIN_DRIVE: "/home/janedoe"
     MAIN_DRIVE: "/Users/janedoe"
     EXTERNAL_DRIVE: "/Volumes/YourExternalDrive"
