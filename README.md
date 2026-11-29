@@ -647,4 +647,4 @@ Settings: `run_lock_enabled`, `run_lock_dir`, `run_lock_stale_minutes`.
 
 ---
 
-License: MIT.
+License: MIT — see [LICENSE](LICENSE).

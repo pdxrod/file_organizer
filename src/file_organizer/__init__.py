@@ -8,5 +8,5 @@ Handles .git, .venv, and other development folders intelligently.
 """
 
 __version__ = "2.9.0"
-__author__ = "janedoe"
+__author__ = "Rod McLaughlin"
 __license__ = "MIT"
