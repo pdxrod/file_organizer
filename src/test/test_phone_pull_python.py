@@ -97,6 +97,18 @@ class PullerTests(unittest.TestCase):
                  / "2026114_foo_baz.jpg").read_bytes()
         self.assertEqual(before, after)
 
+    def test_local_copy_deleted_after_pull_is_pulled_again(self):
+        """A pulled file deleted locally (e.g. by dedupe) must come back
+        on the next pull — the state must never lose a phone file."""
+        puller = Puller(self.cfg, quiet=True)
+        self.assertTrue(puller.pull_all())
+        target = (self.main / "misc" / "DCIM" / "Camera"
+                  / "20261111_celtic.png")
+        self.assertTrue(target.is_file())
+        target.unlink()
+        self.assertTrue(puller.pull_all())
+        self.assertTrue(target.is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

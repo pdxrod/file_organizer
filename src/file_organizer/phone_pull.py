@@ -18,7 +18,8 @@ Behaviour mirrors the old script's pull:
   - never overwrites: identical content is skipped, a different file
     lands as name_1.ext etc.
   - tracks last-seen mtimes in a state file so unchanged files are not
-    re-copied
+    re-copied — but a file whose local copy was deleted after being
+    pulled is pulled again (the state alone never loses a phone file)
 
 Usage:  python3 -m file_organizer.phone_pull [--quiet] [--config PATH]
 """
@@ -284,17 +285,22 @@ class Puller:
         dest_fname = normalize_copy_counter(dest_fname)
 
         key = f"{serial}::{self.android_base}/{name}"
-        if self.state.get(key) == member.mtime:
-            return "skipped"
-
         dest_root, remainder = map_staging_path(
             rel_dir, self.drives, self.staging_map, self.misc_dir
         )
         dest_dir = Path(dest_root)
         if remainder:
             dest_dir = dest_dir / remainder
-        dest_dir.mkdir(parents=True, exist_ok=True)
         dest = dest_dir / dest_fname
+
+        # The state alone does not prove the copy still exists here: a
+        # pulled file that was later deleted locally (dedupe, the
+        # router's duplicate removal, tidy, or the user) must be pulled
+        # again instead of being skipped forever.
+        if self.state.get(key) == member.mtime and dest.exists():
+            return "skipped"
+
+        dest_dir.mkdir(parents=True, exist_ok=True)
 
         # Extract to a temp file first (never write over an existing file).
         tar.extract(member, tmp)
