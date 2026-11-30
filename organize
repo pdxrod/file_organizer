@@ -195,6 +195,14 @@ def map_command(platform, argv):
         # 'organize test' — the guided end-to-end test runner (both
         # platforms). The old dry-run scan is now 'organize sanity'.
         return [key], "test"
+    if key.lstrip("-").lower() == "full":
+        # 'organize full' — the guided EVERYTHING run: computer only.
+        # It hands over to the phone when one is plugged in, then runs
+        # auto + route-real + tidy-real. On a phone it must explain
+        # itself instead of leaking an 'unrecognized arguments' error.
+        if platform == "computer":
+            return ["full"], "full"
+        return rest, "computer-only-full"
     if platform == "computer" and key.lstrip("-").lower() in PHONE_ONLY_COMMANDS:
         # A phone-only subcommand on a computer (rename, stats,
         # make-config, …) must be explained in main(), never passed to
@@ -508,6 +516,7 @@ def computer_status(log):
 
     if not running:
         log("File Organizer is not running")
+    return running
 
 
 def phone_start(log):
@@ -688,6 +697,180 @@ def adb_argv(argv):
     return flags + list(argv[1:])
 
 
+def _full_pause(prompt: str) -> None:
+    """Print the prompt and wait for Enter or x (EOF keeps going).
+
+    Same contract as the guided test's pause: x cancels the run,
+    Ctrl+C exits, EOF (non-interactive) continues.
+    """
+    print()
+    print(prompt)
+    print()
+    try:
+        answer = input("Press Enter to continue, or x to cancel... ")
+    except EOFError:
+        print("(no interactive input available — continuing)")
+        return
+    except KeyboardInterrupt:
+        print("\nStopped.")
+        raise SystemExit(130)
+    if answer.strip().lower() == "x":
+        print("Stopped.")
+        raise SystemExit(0)
+
+
+def _phone_ready() -> bool:
+    """True when at least one phone is connected AND authorized over ADB.
+
+    Runs src/phone_pull.sh --list (the same check as './organize list')
+    and looks for a device row whose state column is exactly 'device'.
+    Anything else — no ADB, no phones, 'unauthorized', 'offline' —
+    counts as not ready. Best-effort: the pull itself is attempted
+    inside './organize auto' anyway, so a wrong answer here only skips
+    the phone handoff, never the transfer.
+    """
+    import re
+    try:
+        proc = subprocess.run(
+            ["bash", str(SRC / "phone_pull.sh"), "--list"],
+            capture_output=True, text=True, timeout=120,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    lines = (proc.stdout + "\n" + proc.stderr).splitlines()
+    return any(re.match(r"^\S+\s+device\b", line) for line in lines)
+
+
+def computer_full(log):
+    """'organize full' — the guided EVERYTHING run (computer only).
+
+    One command, the whole pipeline:
+      1. Phone handoff — when a phone is plugged in (and authorized),
+         the user renames and scans on the phone first.
+      2. './organize auto'       — pull phone files, analyze contents,
+         build the organized soft-link tree, sync drives, auto-git,
+         deduplicate.
+      3. './organize route-real' — move files into their category/year
+         folders (undo: './organize route-undo').
+      4. './organize tidy-real'  — OCR-rename generic-named images,
+         year subfolders, folder tidy, Music mirror to Proton Drive.
+
+    A running background daemon is stopped for the run (same rule as
+    './organize test') and started again afterwards.
+    """
+    cfg_path = computer_config_path()
+    if not cfg_path.exists():
+        log("ERROR: config.yaml not found next to organize.")
+        log("Run './organize config' once (it is created from the")
+        log("template), then './organize full' again.")
+        return 1
+
+    print()
+    print("=" * 64)
+    print("  organize full — the guided everything run (computer)")
+    print("=" * 64)
+    print()
+    print("One command, the whole pipeline:")
+    print("  1. PHONE handoff — when a phone is plugged in, you rename")
+    print("     and scan on the phone first.")
+    print("  2. './organize auto'        — pull phone files, analyze")
+    print("     contents, build the organized soft-link tree, sync drives,")
+    print("     auto-git, deduplicate.")
+    print("  3. './organize route-real'  — move files into their category")
+    print("     and year folders (undo: './organize route-undo').")
+    print("  4. './organize tidy-real'   — OCR-rename generic-named images,")
+    print("     year subfolders, folder tidy, Music mirror to Proton Drive.")
+    print()
+    print("Each step announces itself as it runs. Already-done work is")
+    print("skipped, so rerunning is safe.")
+    _full_pause("Ready to start? The steps above run one after another.")
+
+    # The background daemon must not run alongside this guided run.
+    daemon_was_running = computer_status(log)
+    if daemon_was_running:
+        log("")
+        log("Stopping the background program for this run...")
+        computer_stop(log)
+        time.sleep(2)
+
+    failures = []
+    try:
+        # 1. Phone handoff.
+        if _phone_ready():
+            log("")
+            log("Phone detected over USB.")
+            _full_pause(
+                "PHONE TIME.\n"
+                "\n"
+                "  On the phone, open Termux, cd to the file_organizer\n"
+                "  folder, and run:\n"
+                "\n"
+                "    ./organize rename    ← rename held files one by one\n"
+                "                          (Screenshot…, IMG…; d deletes,\n"
+                "                          x stops the walk)\n"
+                "    ./organize scan      ← copies the ready files into\n"
+                "                          the staging folder the computer\n"
+                "                          will pull\n"
+                "\n"
+                "  Then come back to this computer — leave the phone\n"
+                "  plugged in (USB debugging ON) — and press Enter here."
+            )
+        else:
+            _full_pause(
+                "No phone detected over USB.\n"
+                "\n"
+                "  The computer half will run without the phone. To include\n"
+                "  phone files, plug the phone in (USB debugging ON) and\n"
+                "  run './organize full' again.\n"
+                "\n"
+                "  (If a phone IS plugged in, './organize list' shows its\n"
+                "  state — it must say 'device', not 'unauthorized'.)"
+            )
+
+        # 2-4. The pipeline: announce, run, remember failures.
+        steps = [
+            ("auto",
+             "Step 1/3 — './organize auto': pull phone files, analyze "
+             "contents, build the organized soft links, sync drives, "
+             "auto-git, deduplicate."),
+            ("route-real",
+             "Step 2/3 — './organize route-real': move files into their "
+             "category/year folders (undo: './organize route-undo')."),
+            ("tidy-real",
+             "Step 3/3 — './organize tidy-real': OCR renames, year "
+             "subfolders, folder tidy, Music mirror."),
+        ]
+        for cmd, banner in steps:
+            print()
+            print("-" * 64)
+            print(banner)
+            print("-" * 64)
+            code = subprocess.call(
+                [sys.executable, str(HERE / "organize"), cmd]
+            )
+            if code != 0:
+                failures.append(cmd)
+    finally:
+        if daemon_was_running:
+            log("")
+            log("Restarting the background program...")
+            computer_start(log)
+
+    print()
+    if failures:
+        print(f"Finished, with problems in: {', '.join(failures)}.")
+        print("The other steps still ran. './organize log' shows the log,")
+        print("and './organize <command>' reruns a single step.")
+        return 1
+    print("Done — the whole pipeline ran.")
+    print()
+    print("Everyday use:")
+    print("  - './organize auto'   one cycle: pull + organize + sync + dedupe")
+    print("  - './organize start'  run it in the background on a schedule")
+    print("  - './organize full'   this guided everything run, phone included")
+    return 0
+
+
 # ── GUI interpreter ─────────────────────────────────────────────────────────
 # Apple's bundled /usr/bin/python3 ships Tk 8.5 (2010-era Aqua Tk), which
 # draws an empty black window and burns CPU on modern macOS. The desktop
@@ -849,6 +1032,8 @@ def usage(platform):
         lines += [
             "All commands for THIS device (computer):",
             "  ./organize auto          ★ production scan — just works",
+            "  ./organize full          ★ EVERYTHING: phone handoff, then",
+            "                           auto + route-real + tidy-real",
             "  ./organize test          ★ guided end-to-end test (with the phone)",
             "  ./organize sanity        dry-run scan — safe, changes nothing",
             "  ./organize test-real     one production scan (alias: scan)",
@@ -939,6 +1124,7 @@ def usage(platform):
             "",
             "On a computer (run there instead):",
             "  ./organize auto    ★ production scan     ./organize sanity    dry-run scan",
+            "  ./organize full    ★ guided everything run (phone handoff + every step)",
             "",
             "Computer commands typed here (test-real, sync, route, config, …)",
             "explain themselves — no 'unrecognized argument' errors.",
@@ -1065,6 +1251,10 @@ def computer_only_message(command: str) -> str:
             "The desktop app runs on the computer — './organize gui' there.",
         "web":
             "The web UI runs on the computer — './organize web' there.",
+        "full":
+            "Run './organize full' on the computer — the guided\n"
+            "everything run (phone handoff + auto + route-real +\n"
+            "tidy-real).",
     }
     hint = hints.get(command)
     lines = [
@@ -1139,6 +1329,8 @@ def main(argv=None):
             run_phone_test,
         )
         return run_phone_test() if platform == "phone" else run_computer_test()
+    if handled == "full":
+        return computer_full(log)
     if handled == "start":
         (computer_start if platform == "computer" else phone_start)(log)
         return 0

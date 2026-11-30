@@ -342,6 +342,7 @@ cleanup.
 | `stop` / `restart` / `status` | Control the background process |
 | `log` | Tail `.file_organizer.log` (in the file_organizer folder) |
 | `test` | **Guided end-to-end test** — one command walks the whole phone → computer → cloud pipeline, telling you what to do next and waiting for Enter between steps |
+| `full` | **Guided EVERYTHING run** — detects a plugged-in phone, tells you to run `./organize rename` + `./organize scan` there and come back, then runs `auto` + `route-real` + `tidy-real` on the computer (see below) |
 | `sanity` | Single **dry-run** cycle — nothing real is changed |
 | `test-real` (aliases `scan`, `auto`) | Single production cycle |
 | `sync` | Folder synchronization only |
@@ -533,6 +534,48 @@ Back on the computer (phone still plugged in, USB debugging ON), press
 Enter: one full cycle runs against the small test folders, the checks
 print PASS/FAIL, the test files are cleared away, and the report points
 at `./organize auto` and `./organize start` for everyday use.
+
+---
+
+## One command: everything — `./organize full`
+
+`./organize test` proves the pipeline with throwaway files. For the real
+thing, one command does it all:
+
+```bash
+./organize full
+```
+
+On the computer, `full` walks the whole production pipeline with one
+Enter-pause per stage:
+
+1. **Phone handoff** — when a phone is plugged in (USB debugging ON,
+   showing `device` in `./organize list`), it tells you to run on the
+   phone, in Termux:
+
+   ```bash
+   cd ~/file_organizer
+   ./organize rename    # rename held files one by one (d deletes, x stops)
+   ./organize scan      # copies the ready files into the staging folder
+   ```
+
+   Then you come back to the computer and press Enter. No phone
+   connected? It says so, skips the handoff, and runs the computer half
+   anyway.
+
+2. **`./organize auto`** — pulls the phone's staging folder, analyzes
+   file contents, builds the `organized` soft-link tree, syncs the drive
+   pairs, runs auto-git, and deduplicates.
+
+3. **`./organize route-real`** — moves files into their category and
+   year folders (changed your mind? `./organize route-undo`).
+
+4. **`./organize tidy-real`** — OCR-renames generic-named images, sorts
+   dated files into year subfolders, tidies folders, and mirrors Music to
+   Proton Drive.
+
+A background daemon is stopped for the run and started again afterwards.
+Everything already done is skipped, so rerunning `full` is safe.
 
 ---
 

@@ -81,6 +81,16 @@ class SubcommandMappingTests(unittest.TestCase):
         self.assertEqual(mapped, ["test"])
         self.assertEqual(handled, "test")
 
+    def test_computer_full_is_guided_runner(self):
+        mapped, handled = organize.map_command("computer", ["full"])
+        self.assertEqual(mapped, ["full"])
+        self.assertEqual(handled, "full")
+
+    def test_full_is_case_and_dash_insensitive(self):
+        for spelling in ("full", "Full", "FULL", "-full", "--FULL"):
+            mapped, handled = organize.map_command("computer", [spelling])
+            self.assertEqual(handled, "full", spelling)
+
     def test_computer_sanity_is_dry_run(self):
         mapped, handled = organize.map_command("computer", ["sanity"])
         self.assertEqual(mapped, ["--scan-once"])
@@ -227,6 +237,12 @@ class UsageTests(unittest.TestCase):
         self.assertIn("test-real", text)
         self.assertIn("./organize start", text)
         self.assertIn("computer", text)
+
+    def test_computer_usage_mentions_full(self):
+        text = organize.usage("computer")
+        self.assertIn("./organize full", text)
+        self.assertIn("route-real", text)
+        self.assertIn("tidy-real", text)
 
     def test_phone_usage_mentions_scan(self):
         text = organize.usage("phone")
@@ -415,8 +431,8 @@ class WrongDeviceTests(unittest.TestCase):
     never leak the local CLI's 'unrecognized arguments' error."""
 
     COMPUTER_ONLY = [
-        "test-real", "sync", "dedupe", "cleanup", "clean", "git-preview",
-        "git-init", "collapse-renames",
+        "full", "test-real", "sync", "dedupe", "cleanup", "clean",
+        "git-preview", "git-init", "collapse-renames",
         "route", "route-real", "route-status", "route-undo",
         "sort", "sort-real", "sort-status", "sort-undo",
         "gui", "web", "pull", "push", "list",
@@ -478,6 +494,12 @@ class WrongDeviceTests(unittest.TestCase):
         text = organize.computer_only_message("route")
         self.assertIn("./organize rename", text)
         self.assertIn("computer", text)
+
+    def test_full_message_points_at_computer_full(self):
+        text = organize.computer_only_message("full")
+        self.assertIn("./organize full", text)
+        self.assertIn("route-real", text)
+        self.assertIn("tidy-real", text)
 
     def test_stats_message_points_at_computer_status(self):
         text = organize.phone_only_message("stats")
@@ -782,6 +804,74 @@ class TestPlanPauseTests(unittest.TestCase):
         with mock.patch("builtins.input", side_effect=EOFError), \
              mock.patch("sys.stdout", out):
             test_plan._pause("Ready?")  # no exception
+        self.assertIn("continuing", out.getvalue())
+
+
+class ComputerFullTests(unittest.TestCase):
+    """'organize full' — the guided EVERYTHING run (computer only)."""
+
+    def test_missing_config_stops_before_any_prompt(self):
+        with mock.patch.object(organize, "computer_config_path",
+                               return_value=Path("/no/such/config.yaml")):
+            code = organize.computer_full(lambda m: None)
+        self.assertEqual(code, 1)
+
+    def test_phone_ready_matches_device_state_rows(self):
+        fake = mock.Mock()
+        fake.stdout = (
+            "Connected devices:\n"
+            "R5GL11RL4ML       device product:a20 model:SM-A20\n"
+        )
+        fake.stderr = ""
+        with mock.patch("subprocess.run", return_value=fake):
+            self.assertTrue(organize._phone_ready())
+
+    def test_phone_ready_rejects_unauthorized_and_offline(self):
+        for state in ("unauthorized", "offline"):
+            fake = mock.Mock()
+            fake.stdout = (
+                "Connected devices:\n"
+                f"R5GL11RL4ML       {state}\n"
+            )
+            fake.stderr = ""
+            with mock.patch("subprocess.run", return_value=fake):
+                self.assertFalse(organize._phone_ready(), state)
+
+    def test_phone_ready_false_when_no_devices(self):
+        fake = mock.Mock()
+        fake.stdout = "No devices connected.\n"
+        fake.stderr = ""
+        with mock.patch("subprocess.run", return_value=fake):
+            self.assertFalse(organize._phone_ready())
+
+    def test_phone_ready_false_when_adb_run_fails(self):
+        with mock.patch("subprocess.run", side_effect=OSError("no adb")):
+            self.assertFalse(organize._phone_ready())
+
+    def test_x_cancels_before_anything_runs(self):
+        with mock.patch("builtins.input", return_value="x"), \
+             mock.patch("sys.stdout", io.StringIO()):
+            with self.assertRaises(SystemExit) as ctx:
+                organize._full_pause("Ready?")
+        self.assertEqual(ctx.exception.code, 0)
+
+    def test_enter_continues(self):
+        with mock.patch("builtins.input", return_value=""), \
+             mock.patch("sys.stdout", io.StringIO()):
+            organize._full_pause("Ready?")  # no exception
+
+    def test_ctrl_c_cancels_with_130(self):
+        with mock.patch("builtins.input", side_effect=KeyboardInterrupt), \
+             mock.patch("sys.stdout", io.StringIO()):
+            with self.assertRaises(SystemExit) as ctx:
+                organize._full_pause("Ready?")
+        self.assertEqual(ctx.exception.code, 130)
+
+    def test_eof_continues(self):
+        out = io.StringIO()
+        with mock.patch("builtins.input", side_effect=EOFError), \
+             mock.patch("sys.stdout", out):
+            organize._full_pause("Ready?")  # no exception
         self.assertIn("continuing", out.getvalue())
 
 
