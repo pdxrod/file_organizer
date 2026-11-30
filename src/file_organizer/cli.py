@@ -309,9 +309,9 @@ def _run_collapse(config: Config, dry_run: bool = True) -> dict:
 def _run_download_copy_dedupe(config: Config, dry_run: bool = True) -> dict:
     """Delete redundant download copies (foo_1, foo (1), foo-1,
     foo 1, foo (1) (1)) across the configured folders when a plain-named
-    file with identical content exists, and repair trailing ' (N)' counters
-    ('foo.m4a (1)' → 'foo_1.m4a', different files kept). Returns stats
-    {"renamed", "deleted"}."""
+    file with identical content exists, rename differing (N)/-N/' N'
+    copies to the '_N' form, and repair trailing ' (N)' counters
+    ('foo.m4a (1)' → 'foo_1.m4a'). Returns stats {"renamed", "deleted"}."""
     from file_organizer.rename_family import (
         download_copies_in_tree, trailing_counter_fixes_in_tree,
         apply_collapse,

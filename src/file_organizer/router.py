@@ -1417,7 +1417,11 @@ class Router:
         for directory in {p.parent for p in files}:
             try:
                 for action in plan_download_copies(directory):
-                    copies.add(str(action.path))
+                    # Only identical-content copies are 'copies' to skip
+                    # during routing; differing ones are renames the
+                    # organizer applies, not files to bypass.
+                    if action.kind == "delete":
+                        copies.add(str(action.path))
                 for action in plan_trailing_counter_fixes(directory):
                     if action.kind == "delete":
                         copies.add(str(action.path))

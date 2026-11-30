@@ -18,8 +18,11 @@ Three rules live here:
 3. **Download-copy dedupe** — `foo_1.png`, `foo (1).png`, `foo-1.pdf`,
    `foo 1.ext` (space + number, made by desktop duplicate copies) and
    chained counters like `foo-1_1.pdf` are deleted when a plain-named
-   file with IDENTICAL content exists (`plan_download_copies`). The base
-   is never touched, and any content doubt keeps the copy.
+   file with IDENTICAL content exists (`plan_download_copies`). A copy
+   whose content DIFFERS from the base is renamed to the `_N` form
+   (`foo (1).png` → `foo_1.png`) instead of keeping the `(1)` name; a
+   plain `_N` name is never renamed (item 10). The base is never
+   touched.
 
 (N)-rename families (`foo (1).png`, `foo (2).png` before the extension)
 keep their original item-10 collapse behaviour in `plan_collapse`.
@@ -463,6 +466,28 @@ def _strip_download_suffixes(stem: str) -> list:
     return bases
 
 
+def _normalized_copy_name(stem: str, ext: str) -> Optional[str]:
+    """The '_N' form of a download-counter stem, or None when the stem
+    is already in its plain '_N' form (item 10: '_N' files are never
+    renamed).
+
+    'foo (1)' → 'foo_1'; 'foo-2' → 'foo_2'; 'foo 3' → 'foo_3';
+    chained counters collapse onto the one nearest the extension:
+    'foo (1) (2)' → 'foo_2', 'foo-1_1' → 'foo_1'.
+    """
+    bases = _strip_download_suffixes(stem)
+    if not bases:
+        return None
+    for rx in _DOWNLOAD_SUFFIX_RES:
+        m = rx.match(stem)
+        if m and m.group("base"):
+            normalized = f"{bases[-1]}_{m.group('n')}"
+            if normalized == stem:
+                return None  # already plain '_N' — leave it alone
+            return normalized + ext
+    return None
+
+
 def plan_download_copies(directory, min_age_seconds: int = 0) -> List[CollapseAction]:
     """Plan the deletion of download-counter copies: foo_1.png, foo (1).png,
     foo-1.pdf, foo 1.ext, foo (1) (1).jpg — including chained counters like
@@ -470,11 +495,15 @@ def plan_download_copies(directory, min_age_seconds: int = 0) -> List[CollapseAc
     in the same directory.
 
     The copy is only ever deleted when the base file exists AND has the
-    same bytes (any doubt counts as different). The base itself is never
+    same bytes (any doubt counts as different). A copy whose content
+    DIFFERS from the base is renamed to the '_N' form with its counter
+    preserved ('foo (1).png' → 'foo_1.png', 'foo-2.pdf' → 'foo_2.pdf');
+    a taken '_N' name falls forward to the next free number, and a plain
+    '_N' name is never renamed (item 10). The base itself is never
     touched, and copies with no base file are left alone — numbered names
     are often real, different files.
 
-    Returns a list of "delete" actions; nothing is touched on disk.
+    Returns a list of delete/rename actions; nothing is touched on disk.
     """
     directory = Path(directory)
     actions: List[CollapseAction] = []
@@ -486,6 +515,7 @@ def plan_download_copies(directory, min_age_seconds: int = 0) -> List[CollapseAc
         return actions
 
     now = time.time()
+    claimed: set = set()  # names a rename action already takes
     for name, path in entries.items():
         stem, ext = os.path.splitext(name)
         bases = _strip_download_suffixes(stem)
@@ -503,10 +533,28 @@ def plan_download_copies(directory, min_age_seconds: int = 0) -> List[CollapseAc
                 if age < min_age_seconds:
                     break
             if files_differ(path, base):
-                logger.info(
-                    "Kept %s — different content from %s",
-                    name, base.name,
-                )
+                # A same-named base exists but is a DIFFERENT file: keep
+                # the copy, but rename it to the '_N' form so no '(1)'
+                # name survives ('foo (1).png' → 'foo_1.png'). A plain
+                # '_N' name is never renamed (item 10).
+                normalized = _normalized_copy_name(stem, ext)
+                if normalized is not None:
+                    candidate = next_free_name(
+                        directory, normalized, taken=claimed
+                    )
+                    claimed.add(candidate)
+                    actions.append(
+                        CollapseAction("rename", path, directory / candidate)
+                    )
+                    logger.info(
+                        "Different content from %s — rename %s → %s",
+                        base.name, name, candidate,
+                    )
+                else:
+                    logger.info(
+                        "Kept %s — different content from %s",
+                        name, base.name,
+                    )
                 break  # a same-named base exists but is a different file
             logger.info(
                 "Redundant download copy: %s (identical to %s)",

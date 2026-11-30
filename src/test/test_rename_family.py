@@ -276,12 +276,68 @@ class DownloadCopyTests(unittest.TestCase):
         apply_collapse(actions, dry_run=False)
         self.assertTrue(base.exists())
 
-    def test_space_number_different_content_is_kept(self):
+    def test_space_number_different_content_renamed_to_underscore(self):
         self._write("foo.pdf", "original")
         copy = self._write("foo 1.pdf", "different")
         actions = plan_download_copies(self.dir)
-        self.assertEqual(actions, [])
-        self.assertTrue(copy.exists())
+        self.assertEqual(len(actions), 1)
+        self.assertEqual(actions[0].kind, "rename")
+        self.assertEqual(actions[0].target.name, "foo_1.pdf")
+        apply_collapse(actions, dry_run=False)
+        self.assertFalse(copy.exists())
+        self.assertTrue((self.dir / "foo_1.pdf").exists())
+        self.assertTrue((self.dir / "foo.pdf").exists())
+
+    def test_paren_counter_different_content_renamed(self):
+        # The user's case: 'latest (1).txt' differs from 'latest.txt' —
+        # rename the copy to 'latest_1.txt', never keep the '(1)' name.
+        self._write("latest.txt", "original")
+        copy = self._write("latest (1).txt", "different")
+        actions = plan_download_copies(self.dir)
+        self.assertEqual(len(actions), 1)
+        self.assertEqual(actions[0].kind, "rename")
+        self.assertEqual(actions[0].target.name, "latest_1.txt")
+        apply_collapse(actions, dry_run=False)
+        self.assertFalse(copy.exists())
+        self.assertEqual(
+            sorted(p.name for p in self.dir.iterdir()),
+            ["latest.txt", "latest_1.txt"],
+        )
+
+    def test_dash_counter_different_content_renamed(self):
+        self._write("foo.pdf", "original")
+        copy = self._write("foo-2.pdf", "different")
+        actions = plan_download_copies(self.dir)
+        self.assertEqual(len(actions), 1)
+        self.assertEqual(actions[0].kind, "rename")
+        self.assertEqual(actions[0].target.name, "foo_2.pdf")
+        apply_collapse(actions, dry_run=False)
+        self.assertFalse(copy.exists())
+        self.assertTrue((self.dir / "foo_2.pdf").exists())
+
+    def test_chained_counter_different_content_renamed_to_last_counter(self):
+        self._write("foo.jpg", "original")
+        copy = self._write("foo (1) (2).jpg", "different")
+        actions = plan_download_copies(self.dir)
+        self.assertEqual(len(actions), 1)
+        self.assertEqual(actions[0].kind, "rename")
+        self.assertEqual(actions[0].target.name, "foo_2.jpg")
+        apply_collapse(actions, dry_run=False)
+        self.assertFalse(copy.exists())
+        self.assertTrue((self.dir / "foo_2.jpg").exists())
+
+    def test_renamed_copy_falls_forward_when_underscore_name_taken(self):
+        self._write("foo.pdf", "original")
+        taken = self._write("foo_1.pdf", "yet another file")
+        copy = self._write("foo (1).pdf", "different")
+        actions = plan_download_copies(self.dir)
+        self.assertEqual(len(actions), 1)
+        self.assertEqual(actions[0].kind, "rename")
+        self.assertEqual(actions[0].target.name, "foo_2.pdf")
+        apply_collapse(actions, dry_run=False)
+        self.assertTrue(taken.exists())
+        self.assertFalse(copy.exists())
+        self.assertTrue((self.dir / "foo_2.pdf").exists())
 
     def test_space_number_year_is_not_a_counter(self):
         # 4-digit years after a space are never download counters.
