@@ -40,8 +40,10 @@ NAME_PATTERNS = (
 # Well-known API key / token / private key formats. High precision only:
 # these regexes are allowed to decide on their own.
 _CONTENT_PATTERNS = [
-    # OpenAI / DeepSeek / Anthropic / generic sk-… keys
-    re.compile(r"sk-[A-Za-z0-9_-]{16,}"),
+    # OpenAI / DeepSeek / Anthropic / generic sk-… keys. The \b keeps
+    # prose like "musk-accused-of-…" (URL slugs) from matching: a real
+    # key starts a token, never the tail of a word.
+    re.compile(r"\bsk-[A-Za-z0-9_-]{16,}"),
     # GitHub tokens
     re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}"),
     re.compile(r"github_pat_[A-Za-z0-9_]{20,}"),

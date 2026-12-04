@@ -89,6 +89,8 @@ class ContentPatternTests(unittest.TestCase):
             "I have a key question about the keyboard.",
             "sk- is a common key prefix but sk- alone is not a key.",
             "AIza nothing to see here",
+            # URL slug ending in 'sk' + hyphen must not look like a key
+            "https://example.com/news/musk-accused-of-politicising",
         ):
             self.assertFalse(looks_like_secret_text(text), text)
 
