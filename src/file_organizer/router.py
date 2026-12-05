@@ -94,6 +94,18 @@ ARCHIVE_EXTS = {
     ".pkg", ".deb", ".rpm", ".gpx", ".kml", ".kmz", ".torrent", ".apk",
 }
 
+# router.misc_folders kinds: which extensions each kind matches.
+# "data" is special — files with no extension at all (binary blobs).
+_MISC_KINDS = {
+    "code": CODE_EXTS | HTML_EXTS,
+    "documents": DOC_EXTS | TEXT_EXTS | OFFICE_EXTS | {".pdf"},
+    "images": IMAGE_EXTS,
+    "videos": VIDEO_EXTS,
+    "music": MUSIC_EXTS,
+    "archives": ARCHIVE_EXTS,
+    "data": None,
+}
+
 # In-progress download suffixes — never route these.
 _IN_PROGRESS_SUFFIXES = (
     ".crdownload", ".part", ".download", ".tmp", ".temp", ".partial",
@@ -485,6 +497,43 @@ class Router:
             r for r in self.year_folders if not _tidy_excluded(r)
         ]
 
+        # Misc folders: config-defined parking spots for loose files
+        # (see router.misc_folders in config_template.yaml). Each entry
+        # is {folder, kinds, patterns}; an entry with neither kinds nor
+        # patterns is the catch-all — the router's unknown-file bucket,
+        # which the misc sweep never moves files INTO.
+        misc_cfg = raw.get("misc_folders") or []
+        known_kinds = set(_MISC_KINDS)
+        self.misc_folders: list = []
+        for entry in misc_cfg:
+            if not isinstance(entry, dict) or not entry.get("folder"):
+                continue
+            folder_p = Path(
+                config._resolve_path(entry["folder"])
+            ).expanduser().resolve()
+            # Note: tidy.exclude_folders does NOT apply here. A misc
+            # folder is an explicit opt-in destination — excluding e.g.
+            # MAIN_DRIVE/dev from tidy must not stop the user from
+            # parking loose files in MAIN_DRIVE/dev/misc.
+            kinds = [k for k in (entry.get("kinds") or [])
+                     if isinstance(k, str)]
+            for k in kinds:
+                if k not in known_kinds:
+                    logger.warning(
+                        "router misc_folders: unknown kind %r in %s — "
+                        "ignored (known: %s)",
+                        k, entry["folder"], ", ".join(sorted(known_kinds)),
+                    )
+            kinds = [k for k in kinds if k in known_kinds]
+            patterns = [p for p in (entry.get("patterns") or [])
+                        if isinstance(p, str)]
+            self.misc_folders.append({
+                "folder": folder_p,
+                "kinds": kinds,
+                "patterns": patterns,
+                "catch_all": not kinds and not patterns,
+            })
+
         # Precompute resolved paths so _excluded stays cheap per file.
         # Empty targets are skipped: Path("").resolve() is the CWD, which
         # would make every file under it look "already placed".
@@ -516,6 +565,9 @@ class Router:
         ds_cfg = raw.get("deepseek") or {}
         self.ds_enabled = bool(ds_cfg.get("enabled", True))
         self.ds_media_enabled = bool(ds_cfg.get("media_enabled", False))
+        # AI naming: when OCR finds no text in a rename-by-content
+        # image, ask DeepSeek for a name from the Vision scene labels.
+        self.ai_names = bool(ds_cfg.get("name_images", False))
         self.min_confidence = float(ds_cfg.get("min_confidence", 0.6))
         self.batch_size = int(ds_cfg.get("batch_size", 20) or 20)
         self.max_ds_calls = int(ds_cfg.get("max_calls_per_run", 50) or 0)
@@ -1511,6 +1563,108 @@ class Router:
         return self.run(roots=self.watch_folders, apply=apply,
                         watch_only=True)
 
+    def misc_pass(self, apply: bool = False) -> dict:
+        """Sweep loose files into the configured router.misc_folders.
+
+        Files sitting DIRECTLY inside a TOP-LEVEL category root
+        (target_folders values that are not inside another root) or a
+        misc-folder root move into the first misc folder whose
+        kinds/patterns match them. Subfolders are never touched (they
+        are intentional organization) — including category roots nested
+        inside another root, like an ml target living under the
+        development target. Nothing ever moves into the catch-all entry
+        (no kinds and no patterns). Idempotent: a file already inside
+        its matching misc folder stays. Safe: nothing moves unless
+        apply=True.
+        """
+        stats = {"scanned": 0, "eligible": 0, "moved": 0,
+                 "skipped": 0, "moves": []}
+        if not self.misc_folders:
+            logger.info("router misc: no misc_folders configured — set "
+                        "router.misc_folders in config.yaml")
+            return stats
+        movers = [m for m in self.misc_folders if not m["catch_all"]]
+        if not movers:
+            return stats
+
+        sources = {m["folder"] for m in self.misc_folders}
+        for target in self.targets.values():
+            if target and str(target) not in ("", "."):
+                sources.add(Path(target).expanduser().resolve())
+        # Only TOP-LEVEL roots are swept: a root nested inside another
+        # root (e.g. an ml target under the development target) is
+        # deliberate organization — its loose files stay.
+        roots = sorted(sources, key=lambda p: str(p))
+        kept: list = []
+        for r in roots:
+            if any(r != o and o in r.parents for o in sources):
+                continue
+            kept.append(r)
+
+        for root in kept:
+            if not root.is_dir():
+                continue
+            try:
+                entries = sorted(root.iterdir(),
+                                 key=lambda p: p.name.lower())
+            except OSError:
+                continue
+            for p in entries:
+                if not p.is_file() or p.is_symlink():
+                    continue
+                if p.name.startswith("."):
+                    continue
+                stats["scanned"] += 1
+                if _suffix(p.name) in _IN_PROGRESS_SUFFIXES:
+                    continue
+                dest = self._misc_dest(p)
+                if dest is None or dest == p.parent:
+                    continue
+                stats["eligible"] += 1
+                target = dest / p.name
+                if target.exists():
+                    target = dest / next_free_name(dest, p.name)
+                if not apply:
+                    stats["moves"].append(f"{p} -> {target}")
+                    continue
+                try:
+                    dest.mkdir(parents=True, exist_ok=True)
+                    os.replace(str(p), str(target))
+                    stats["moved"] += 1
+                    stats["moves"].append(f"{p} -> {target}")
+                    logger.info("router misc: %s -> %s", p, target)
+                except OSError as e:
+                    logger.error("router misc: move %s -> %s failed: %s",
+                                 p, target, e)
+                    stats["skipped"] += 1
+        return stats
+
+    def _misc_dest(self, p: Path) -> "Optional[Path]":
+        """First non-catch-all misc folder matching this file's kind or
+        name patterns, or None when no misc folder wants it."""
+        ext = _suffix(p.name)
+        for m in self.misc_folders:
+            if m["catch_all"]:
+                continue
+            hit = False
+            for kind in m["kinds"]:
+                exts = _MISC_KINDS[kind]
+                if exts is None:
+                    if not ext:
+                        hit = True
+                        break
+                elif ext in exts:
+                    hit = True
+                    break
+            if not hit:
+                for pat in m["patterns"]:
+                    if fnmatch.fnmatchcase(p.name, pat):
+                        hit = True
+                        break
+            if hit:
+                return m["folder"]
+        return None
+
     def rename_pass(self, apply: bool = False) -> dict:
         """Rename generic-named images from their OCR text.
 
@@ -1524,6 +1678,9 @@ class Router:
             "scanned": 0, "eligible": 0, "renamed": 0, "ocr_used": 0,
             "skipped": 0, "renames": [],
         }
+        # AI naming shares the DeepSeek per-run call budget with
+        # classification; the rename pass counts from zero itself.
+        self._ds_calls = 0
         if not self.rename_folders:
             logger.info("router rename: no rename_folders — set "
                         "router.rename_folders in config.yaml "
@@ -1573,7 +1730,7 @@ class Router:
                 st = None
             if (st is not None
                     and isinstance(ent, dict)
-                    and ent.get("rename_skipped") == "no_text"
+                    and ent.get("rename_skipped") in ("no_text", "no_name")
                     and ent.get("mtime_ns") == st.st_mtime_ns
                     and ent.get("size") == st.st_size):
                 stats["skipped"] += 1
@@ -1597,9 +1754,35 @@ class Router:
                 text = _html_title(p)
             slug = _name_from_text(text)
             if len(slug) < 4 or not re.search(r"[a-z]", slug):
-                stats["skipped"] += 1
-                self._entry(p)["rename_skipped"] = "no_text"
-                continue
+                # No readable text: for images with AI naming enabled,
+                # ask DeepSeek for a name from the Vision scene labels.
+                if (ext in IMAGE_EXTS and self.ai_names
+                        and self.ds is not None and self.ds.api_key):
+                    labels = str(data.get("meta", {}).get(
+                        "classifications", "") or "")
+                    if (not labels.strip()
+                            or self._ds_calls >= self.max_ds_calls):
+                        stats["skipped"] += 1
+                        self._entry(p)["rename_skipped"] = "no_name"
+                        continue
+                    self._ds_calls += 1
+                    try:
+                        ai_name = self.ds.name_image(labels, text or "")
+                    except Exception as e:
+                        logger.warning(
+                            "router rename: AI naming %s failed: %s",
+                            p, e,
+                        )
+                        ai_name = ""
+                    slug = _name_from_text(ai_name or "")
+                    if len(slug) < 4 or not re.search(r"[a-z]", slug):
+                        stats["skipped"] += 1
+                        self._entry(p)["rename_skipped"] = "no_name"
+                        continue
+                else:
+                    stats["skipped"] += 1
+                    self._entry(p)["rename_skipped"] = "no_text"
+                    continue
             # Keep a leading full date so the day isn't lost:
             # 20261121.pdf -> 20261121-<slug>.pdf (still year-sorts).
             mdate = _LEADING_8DIGIT.match(p.stem)

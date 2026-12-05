@@ -472,6 +472,21 @@ computer:
     # Empty means the pictures, videos and documents targets (plus
     # political when configured).
     year_folders: []
+    # "Misc folders": parking spots for loose files that would otherwise
+    # clutter a category root. './organize misc-sweep' (and the tidy
+    # command) moves loose files from the category roots into the first
+    # matching misc folder. Kinds are matched by extension: code,
+    # documents, images, videos, music, archives, data (files with no
+    # extension); 'patterns' are extra filename globs. An entry with
+    # neither kinds nor patterns is the catch-all — the router sends
+    # unclassifiable files there, but the sweep never moves files INTO
+    # it. Example:
+    #   misc_folders:
+    #   - folder: "MAIN_DRIVE/misc"
+    #   - folder: "MAIN_DRIVE/dev/misc"
+    #     kinds: ["code", "data"]
+    #     patterns: ["*.rst.txt", "*.rst"]
+    misc_folders: []
     # Where each category goes — these ARE your categories: add, remove
     # or rename them as you like; a category with an empty path is off.
     # './organize config' walks through every category and its hints.
@@ -506,6 +521,11 @@ computer:
     deepseek:
       enabled: true
       media_enabled: true
+      # When OCR finds no text in a rename-by-content image, ask
+      # DeepSeek for a filename from the on-device Vision scene labels
+      # (e.g. "crowd 0.82; flag 0.31"). Uses the same API key and the
+      # max_calls_per_run budget as classification.
+      name_images: false
       # Path to a text file holding your API key (or set DEEPSEEK_API_KEY
       # in the environment). Never put the key itself in this file.
       api_key_path: ""

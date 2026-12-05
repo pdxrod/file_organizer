@@ -268,3 +268,38 @@ class DeepSeekClient:
             }
 
         return [by_index.get(i, {}) for i in range(len(items))]
+
+    # ── image naming ────────────────────────────────────────────────
+
+    _NAME_SYSTEM = (
+        "You name image files for a personal photo library. You receive "
+        "scene-classifier labels (and any OCR text) for one image. Reply "
+        "with ONLY a short filename stem: 2-5 lowercase English words "
+        "joined by hyphens, no spaces, no punctuation, no extension, no "
+        "numbers. Describe what the picture shows."
+    )
+
+    def name_image(self, labels: str, ocr_text: str = "") -> str:
+        """Ask DeepSeek for a short filename stem from scene labels.
+        Returns '' on any failure so the caller can skip the rename."""
+        labels = (labels or "").strip()[:500]
+        ocr_text = (ocr_text or "").strip()[:500]
+        if not labels and not ocr_text:
+            return ""
+        parts = []
+        if labels:
+            parts.append(f"scene labels: {labels}")
+        if ocr_text:
+            parts.append(f"ocr text: {ocr_text}")
+        try:
+            message = self._chat(
+                [
+                    {"role": "system", "content": self._NAME_SYSTEM},
+                    {"role": "user", "content": "\n".join(parts)},
+                ],
+                response_format={"type": "text"},
+            )
+        except DeepSeekError as e:
+            logger.warning("router: image naming failed: %s", e)
+            return ""
+        return str(message.get("content") or "").strip()

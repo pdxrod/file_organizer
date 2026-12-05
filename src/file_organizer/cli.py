@@ -417,6 +417,9 @@ def main(argv=None):
                         help="Rename images with auto-generated names "
                              "(4665.jpg, IMG-…, Screenshot_…) from their "
                              "OCR text — plan unless --REAL")
+    parser.add_argument("--misc-sweep", action="store_true",
+                        help="Sweep loose files into the router.misc_folders "
+                             "configured in config.yaml — plan unless --REAL")
     parser.add_argument("--tidy", action="store_true",
                         help="One-command tidy: OCR renames, year-sort, "
                              "folder tidy, and a Music mirror to Proton "
@@ -662,6 +665,36 @@ def main(argv=None):
                   "real.")
         return
 
+    if args.misc_sweep:
+        from file_organizer.router import Router
+        router = Router(config)
+        desc = ", ".join(str(m["folder"]) for m in router.misc_folders)
+        print("=== Misc-folder sweep plan — nothing moved yet ==="
+              if not real_mode
+              else "=== Misc-folder sweep — applying ===")
+        if desc:
+            print(f"Misc folders: {desc}")
+        else:
+            print("Misc folders: (none configured — see "
+                  "router.misc_folders in config.yaml)")
+        stats = router.misc_pass(apply=real_mode)
+        print(f"Scanned {stats['scanned']} loose file(s); "
+              f"{stats['eligible']} matched a misc folder.")
+        if stats["moves"]:
+            verb = "Moved" if real_mode else "Would move"
+            print(f"\n{verb} {len(stats['moves'])} file(s):")
+            for line in stats["moves"][:200]:
+                print(f"  {line}")
+            if len(stats["moves"]) > 200:
+                print(f"  … and {len(stats['moves']) - 200} more")
+        else:
+            print("\nNo moves planned — nothing matched the misc "
+                  "folders' kinds or patterns.")
+        if not real_mode:
+            print("\nNothing was moved — this is just a plan.")
+            print("Run './organize misc-sweep-real' to apply.")
+        return
+
     if args.tidy:
         from file_organizer.router import Router
         from file_organizer.tidy import tidy_folders
@@ -670,7 +703,7 @@ def main(argv=None):
         print("=== Tidy plan — nothing changed yet ===" if not real_mode
               else "=== Tidy — applying ===")
 
-        print("\n[1/4] Rename generic-named images from OCR text:")
+        print("\n[1/5] Rename generic-named images from OCR text:")
         r = router.rename_pass(apply=real_mode)
         print(f"  scanned {r['scanned']}, eligible {r['eligible']}, "
               f"renames planned {len(r['renames'])}")
@@ -679,7 +712,7 @@ def main(argv=None):
         if len(r["renames"]) > 40:
             print(f"    … and {len(r['renames']) - 40} more")
 
-        print("\n[2/4] Sort dated files into year subfolders:")
+        print("\n[2/5] Sort dated files into year subfolders:")
         y = router.year_pass(apply=real_mode)
         print(f"  scanned {y['scanned']}, moves planned {len(y['moves'])}")
         for line in y["moves"][:40]:
@@ -689,7 +722,7 @@ def main(argv=None):
 
         music_root = Path(
             config._resolve_path("MAIN_DRIVE/Music")).expanduser()
-        print("\n[3/4] Tidy folders:")
+        print("\n[3/5] Tidy folders:")
         tidy_roots = router.tidy_roots()
         print(f"  roots: {', '.join(str(r) for r in tidy_roots)}")
         if router.tidy_excludes:
@@ -712,9 +745,18 @@ def main(argv=None):
         if m["errors"]:
             print(f"  errors: {m['errors']}")
 
+        print("\n[4/5] Sweep loose files into the misc folders:")
+        ms = router.misc_pass(apply=real_mode)
+        print(f"  scanned {ms['scanned']}, moves planned "
+              f"{len(ms['moves'])}")
+        for line in ms["moves"][:40]:
+            print(f"    {line}")
+        if len(ms["moves"]) > 40:
+            print(f"    … and {len(ms['moves']) - 40} more")
+
         proton_music = Path(
             config._resolve_path("PROTON_DRIVE/Music")).expanduser()
-        print("\n[4/4] Sync: ~/Music -> Proton Drive Music (mirror)")
+        print("\n[5/5] Sync: ~/Music -> Proton Drive Music (mirror)")
         if real_mode:
             se = SyncEngine(config)
             run_lock = RunLock(config)
