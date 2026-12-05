@@ -151,7 +151,9 @@ class SyncEngine:
         # Quick check: before each rsync direction, compare the two trees
         # with a fast Python walk (no rsync scan) and skip the direction
         # when the target already has everything from the source. Never
-        # changes what rsync does — it only skips work.
+        # changes what rsync does — it only skips work. With
+        # rsync_size_only (or a pair's size_only) files match on size
+        # alone, mirroring rsync --size-only.
         self._quick_check: bool = bool(
             config.raw_config.get("sync_quick_check", True)
         )
@@ -357,7 +359,7 @@ class SyncEngine:
         return "rsync"
 
     def _build_rsync_args(self, source: Path, target: Path, delete: bool = False,
-                          exclude_subdirs=None) -> list[str]:
+                          exclude_subdirs=None, size_only: bool = None) -> list[str]:
         """Build rsync argument list."""
         args = [self._rsync_bin, "-av", "--progress"]
 
@@ -382,10 +384,12 @@ class SyncEngine:
         if self._io_timeout > 0:
             args.append(f"--timeout={self._io_timeout}")
 
-        # Checksum mode
+        # Checksum mode. size_only mirrors rsync --size-only (skip files
+        # that match in size, ignoring mtime/mode); a per-pair size_only
+        # overrides the global rsync_size_only.
         if self._checksum_mode == "checksum":
             args.append("--checksum")
-        elif self._size_only:
+        elif self._size_only if size_only is None else size_only:
             args.append("--size-only")
 
         # Chunking: skip immediate subfolders handled by their own rsync runs.
@@ -492,14 +496,16 @@ class SyncEngine:
             self._save_failures()
 
     def _run_rsync(self, source: Path, target: Path, delete: bool = False,
-                    exclude_subdirs=None) -> bool:
+                    exclude_subdirs=None, size_only: bool = None) -> bool:
         """Run rsync from source to target. Returns True on success.
 
         A failed CLOUD sync is remembered (sync_failure_cooldown_minutes)
         and skipped on later runs until the cooldown expires, instead of
         retrying the same stuck placeholder every cycle.
         """
-        args = self._build_rsync_args(source, target, delete, exclude_subdirs)
+        args = self._build_rsync_args(
+            source, target, delete, exclude_subdirs, size_only=size_only
+        )
 
         # Ensure target directory exists
         target.mkdir(parents=True, exist_ok=True)
@@ -605,7 +611,7 @@ class SyncEngine:
         return kept
 
     def _run_rsync_many(self, source: Path, target: Path,
-                        delete: bool = False) -> bool:
+                        delete: bool = False, size_only: bool = None) -> bool:
         """Item 11 fix: sync a folder, splitting it into per-subfolder rsync
         runs when it has more than sync_chunk_subfolders direct subfolders.
 
@@ -620,20 +626,24 @@ class SyncEngine:
             subdirs = self._sync_subdirs(source)
 
         if len(subdirs) <= self._chunk_subfolders:
-            return self._run_rsync(source, target, delete=delete)
+            return self._run_rsync(
+                source, target, delete=delete, size_only=size_only
+            )
 
         logger.info("Chunked sync: %d subfolders of %s", len(subdirs), source)
         all_ok = True
         for name in subdirs:
             ok = self._run_rsync(
-                source / name, target / name, delete=delete
+                source / name, target / name, delete=delete,
+                size_only=size_only,
             )
             if not ok:
                 all_ok = False
         # Loose files at the top level (the subfolders are excluded here so
         # their contents are not transferred twice).
         ok = self._run_rsync(
-            source, target, delete=delete, exclude_subdirs=subdirs
+            source, target, delete=delete, exclude_subdirs=subdirs,
+            size_only=size_only,
         )
         return all_ok and ok
 
@@ -730,31 +740,60 @@ class SyncEngine:
             return None
         return index
 
-    @staticmethod
-    def _needs_sync(source_index: dict, target_index: dict) -> bool:
+    def _needs_sync(self, source_index: dict, target_index: dict,
+                    size_only: bool = None) -> bool:
         """True when the target is missing a source entry or has a
         different one — i.e. the source side has something newer/missing
-        that a sync would copy."""
+        that a sync would copy.
+
+        With size_only (mirrors rsync --size-only) a file matches on size
+        alone — mode and mtime are ignored, because rsync skips same-size
+        files without touching them. Symlinks still compare their target
+        text; dirs compare presence only. Defaults to the global
+        rsync_size_only setting."""
+        if size_only is None:
+            size_only = self._size_only
         for rel, entry in source_index.items():
-            if target_index.get(rel) != entry:
+            other = target_index.get(rel)
+            if other is None:
+                return True
+            if size_only:
+                if entry[0] != other[0]:
+                    return True
+                if entry[0] == "f":
+                    if entry[2] != other[2]:
+                        return True
+                elif entry[0] == "L":
+                    if entry[1] != other[1]:
+                        return True
+                continue
+            if other != entry:
                 return True
         return False
 
-    def sync_bidirectional(self, folder_a: Path, folder_b: Path) -> dict:
+    def sync_bidirectional(self, folder_a: Path, folder_b: Path,
+                           size_only: bool = None) -> dict:
         """Bidirectional sync: copy new/changed files in both directions."""
         result = {"a_to_b": False, "b_to_a": False}
 
         # Sync A → B
-        result["a_to_b"] = self._run_rsync_many(folder_a, folder_b)
+        result["a_to_b"] = self._run_rsync_many(
+            folder_a, folder_b, size_only=size_only
+        )
 
         # Sync B → A
-        result["b_to_a"] = self._run_rsync_many(folder_b, folder_a)
+        result["b_to_a"] = self._run_rsync_many(
+            folder_b, folder_a, size_only=size_only
+        )
 
         return result
 
-    def sync_one_way(self, source: Path, target: Path, delete: bool = False) -> bool:
+    def sync_one_way(self, source: Path, target: Path, delete: bool = False,
+                     size_only: bool = None) -> bool:
         """One-way sync: copy new/changed files from source to target only."""
-        return self._run_rsync_many(source, target, delete=delete)
+        return self._run_rsync_many(
+            source, target, delete=delete, size_only=size_only
+        )
 
     def run_all_sync_pairs(self) -> dict:
         """Run all configured sync pairs. Returns summary dict."""
@@ -781,13 +820,21 @@ class SyncEngine:
                 logger.warning("Skipping sync pair — missing: %s", missing)
                 continue
 
+            # Per-pair override of rsync_size_only: size-only pairs skip
+            # files that match in size whatever their mtimes say — right
+            # for archives that have been copied across machines for years.
+            size_only = bool(pair.get("size_only", self._size_only))
             skip_a_to_b = skip_b_to_a = False
             if self._quick_check:
                 idx_a = self._walk_index(folder_a)
                 idx_b = self._walk_index(folder_b)
                 if idx_a is not None and idx_b is not None:
-                    skip_a_to_b = not self._needs_sync(idx_a, idx_b)
-                    skip_b_to_a = not self._needs_sync(idx_b, idx_a)
+                    skip_a_to_b = not self._needs_sync(
+                        idx_a, idx_b, size_only
+                    )
+                    skip_b_to_a = not self._needs_sync(
+                        idx_b, idx_a, size_only
+                    )
 
             if skip_a_to_b and skip_b_to_a:
                 logger.info(
@@ -822,14 +869,18 @@ class SyncEngine:
                         "%s → %s", folder_a, folder_a, folder_b,
                     )
                 else:
-                    res["a_to_b"] = self._run_rsync_many(folder_a, folder_b)
+                    res["a_to_b"] = self._run_rsync_many(
+                        folder_a, folder_b, size_only=size_only
+                    )
                 if skip_b_to_a:
                     logger.info(
                         "Quick check: nothing newer in %s — skipped "
                         "%s → %s", folder_b, folder_b, folder_a,
                     )
                 else:
-                    res["b_to_a"] = self._run_rsync_many(folder_b, folder_a)
+                    res["b_to_a"] = self._run_rsync_many(
+                        folder_b, folder_a, size_only=size_only
+                    )
                 summary["bidirectional"].append({
                     "a": str(folder_a),
                     "b": str(folder_b),
@@ -860,12 +911,13 @@ class SyncEngine:
                 logger.warning("Skipping - cannot create target %s: %s", target, e)
                 continue
 
+            size_only = bool(pair.get("size_only", self._size_only))
             skip = False
             if self._quick_check:
                 idx_src = self._walk_index(source)
                 idx_tgt = self._walk_index(target)
                 if idx_src is not None and idx_tgt is not None:
-                    skip = not self._needs_sync(idx_src, idx_tgt)
+                    skip = not self._needs_sync(idx_src, idx_tgt, size_only)
             if skip:
                 logger.info(
                     "Quick check: nothing newer in %s — skipped %s → %s",
@@ -892,7 +944,7 @@ class SyncEngine:
                     continue
             try:
                 logger.info("One-way sync: %s → %s", source, target)
-                ok = self.sync_one_way(source, target)
+                ok = self.sync_one_way(source, target, size_only=size_only)
                 summary["one_way"].append({
                     "source": str(source),
                     "target": str(target),

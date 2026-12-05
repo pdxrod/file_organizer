@@ -409,7 +409,9 @@ class Config:
         for pair in pairs:
             if "folders" in pair:
                 folders = [self._resolve_path(f) for f in pair["folders"]]
-                resolved.append({"folders": folders})
+                # Keep per-pair extras (e.g. size_only) — the sync engine
+                # reads them from raw_config.
+                resolved.append({**pair, "folders": folders})
             elif "source" in pair and "target" in pair:
                 # Legacy format
                 resolved.append({

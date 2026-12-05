@@ -3,12 +3,15 @@
 Before each rsync direction the engine compares the two trees with a
 fast Python walk (size + mode + mtime_sec for files, target + mtime for
 symlinks, presence for dirs) and SKIPS the direction when the target
-already has everything from the source. On cloud mounts this avoids the
-rsync scan entirely for in-sync pairs — rsync (especially openrsync)
-walks/mmap-reads files, which is what makes unchanged Proton pairs take
-minutes-to-hours. The quick check never changes what rsync does; it only
-skips work, and it declines to decide (falls back to rsync) whenever the
-exclude patterns or the tree can't be matched exactly.
+already has everything from the source. With rsync_size_only (globally
+or per pair, mirroring rsync --size-only) files match on size alone, so
+mtime noise from decade-old copies doesn't trigger re-copies. On cloud
+mounts this avoids the rsync scan entirely for in-sync pairs — rsync
+(especially openrsync) walks/mmap-reads files, which is what makes
+unchanged Proton pairs take minutes-to-hours. The quick check never
+changes what rsync does; it only skips work, and it declines to decide
+(falls back to rsync) whenever the exclude patterns or the tree can't be
+matched exactly.
 """
 
 import os
@@ -154,7 +157,7 @@ class WalkIndexTests(unittest.TestCase):
 
 class NeedsSyncTests(unittest.TestCase):
     def test_needs_sync(self):
-        ns = sync_engine.SyncEngine._needs_sync
+        ns = sync_engine.SyncEngine(StubConfig({}))._needs_sync
         base = {"a": ("f", 0o644, 4, 100)}
         self.assertFalse(ns(base, dict(base)))
         self.assertFalse(ns({}, {}))
@@ -164,6 +167,47 @@ class NeedsSyncTests(unittest.TestCase):
         self.assertTrue(ns({"d": ("d",)}, {}))
         # A target superset is fine — one-way pairs never delete.
         self.assertFalse(ns(base, {**base, "extra": ("f", 0o644, 4, 100)}))
+
+
+class SizeOnlyNeedsSyncTests(unittest.TestCase):
+    """rsync --size-only semantics: files match on size alone."""
+
+    def _ns(self, raw=None):
+        return sync_engine.SyncEngine(StubConfig(raw or {}))._needs_sync
+
+    def test_size_only_ignores_mtime_and_mode(self):
+        ns = self._ns({"rsync_size_only": True})
+        base = {"a": ("f", 0o644, 4, 100)}
+        self.assertFalse(ns(base, {"a": ("f", 0o644, 4, 999)}))
+        self.assertFalse(ns(base, {"a": ("f", 0o600, 4, 100)}))
+        self.assertTrue(ns(base, {"a": ("f", 0o644, 5, 100)}))
+        self.assertTrue(ns(base, {}))
+
+    def test_size_only_still_notices_type_changes(self):
+        ns = self._ns({"rsync_size_only": True})
+        self.assertTrue(ns({"a": ("f", 0o644, 4, 100)}, {"a": ("d",)}))
+        self.assertTrue(
+            ns({"a": ("L", "t", 100)}, {"a": ("f", 0o644, 2, 100)})
+        )
+
+    def test_size_only_compares_symlink_targets(self):
+        ns = self._ns({"rsync_size_only": True})
+        self.assertFalse(ns({"a": ("L", "t", 100)}, {"a": ("L", "t", 999)}))
+        self.assertTrue(ns({"a": ("L", "t", 100)}, {"a": ("L", "u", 100)}))
+
+    def test_per_call_override_beats_global(self):
+        engine = sync_engine.SyncEngine(StubConfig({"rsync_size_only": True}))
+        base = {"a": ("f", 0o644, 4, 100)}
+        # size_only=False restores the exact (mode, size, mtime) compare.
+        self.assertTrue(
+            engine._needs_sync(base, {"a": ("f", 0o644, 4, 999)}, False)
+        )
+
+    def test_default_mode_still_compares_everything(self):
+        ns = self._ns({})
+        base = {"a": ("f", 0o644, 4, 100)}
+        self.assertTrue(ns(base, {"a": ("f", 0o644, 4, 999)}))
+        self.assertTrue(ns(base, {"a": ("f", 0o600, 4, 100)}))
 
 
 class RunAllPairsTests(unittest.TestCase):
@@ -245,6 +289,65 @@ class RunAllPairsTests(unittest.TestCase):
             engine.run_all_sync_pairs()
         self.assertEqual(run.call_count, 2)
 
+    def test_global_size_only_skips_mtime_noise(self):
+        a = self.tmp / "a"
+        b = self.tmp / "b"
+        _write(a / "f.txt", mtime=100)
+        _write(b / "f.txt", mtime=999)  # same size, different mtime
+        engine = self._engine({
+            "rsync_size_only": True,
+            "sync_pairs": [{"folders": [str(a), str(b)]}],
+        })
+        with self._fake_rsync() as run:
+            summary = engine.run_all_sync_pairs()
+        run.assert_not_called()
+        self.assertTrue(summary["bidirectional"][0]["skipped"])
+
+    def test_pair_size_only_skips_mtime_noise(self):
+        a = self.tmp / "a"
+        b = self.tmp / "b"
+        _write(a / "f.txt", mtime=100)
+        _write(b / "f.txt", mtime=999)
+        engine = self._engine({
+            "sync_pairs": [
+                {"folders": [str(a), str(b)], "size_only": True},
+            ],
+        })
+        with self._fake_rsync() as run:
+            summary = engine.run_all_sync_pairs()
+        run.assert_not_called()
+        self.assertTrue(summary["bidirectional"][0]["skipped"])
+
+    def test_pair_size_only_false_beats_global_true(self):
+        a = self.tmp / "a"
+        b = self.tmp / "b"
+        _write(a / "f.txt", mtime=100)
+        _write(b / "f.txt", mtime=999)
+        engine = self._engine({
+            "rsync_size_only": True,
+            "sync_pairs": [
+                {"folders": [str(a), str(b)], "size_only": False},
+            ],
+        })
+        with self._fake_rsync() as run:
+            engine.run_all_sync_pairs()
+        self.assertEqual(run.call_count, 2)
+
+    def test_one_way_size_only_skips_mtime_diff(self):
+        src = self.tmp / "src"
+        tgt = self.tmp / "tgt"
+        _write(src / "f.txt", mtime=100)
+        _write(tgt / "f.txt", mtime=999)
+        engine = self._engine({
+            "one_way_pairs": [
+                {"folders": [str(src), str(tgt)], "size_only": True},
+            ],
+        })
+        with self._fake_rsync() as run:
+            summary = engine.run_all_sync_pairs()
+        run.assert_not_called()
+        self.assertTrue(summary["one_way"][0]["skipped"])
+
     def test_excluded_diff_does_not_trigger_sync(self):
         a = self.tmp / "a"
         b = self.tmp / "b"
@@ -310,7 +413,9 @@ class RsyncBinaryTests(unittest.TestCase):
     def test_args_use_W_and_selected_binary(self):
         engine = self._engine()
         args = engine._build_rsync_args(Path("/a"), Path("/b"))
-        self.assertEqual(args[0], "rsync")
+        # Whichever binary the engine resolved (GNU rsync when installed,
+        # plain "rsync" otherwise) must be the one it runs.
+        self.assertEqual(args[0], engine._rsync_bin)
         self.assertIn("-W", args)
         self.assertNotIn("--whole-file", args)
 
@@ -319,6 +424,20 @@ class RsyncBinaryTests(unittest.TestCase):
         self.assertEqual(engine._rsync_bin, "/custom/rsync")
         args = engine._build_rsync_args(Path("/a"), Path("/b"))
         self.assertEqual(args[0], "/custom/rsync")
+
+    def test_size_only_flag_follows_global_and_pair_override(self):
+        engine = self._engine({"rsync_size_only": True})
+        args = engine._build_rsync_args(Path("/a"), Path("/b"))
+        self.assertIn("--size-only", args)
+        args2 = engine._build_rsync_args(
+            Path("/a"), Path("/b"), size_only=False
+        )
+        self.assertNotIn("--size-only", args2)
+        engine_off = self._engine({"rsync_size_only": False})
+        args3 = engine_off._build_rsync_args(
+            Path("/a"), Path("/b"), size_only=True
+        )
+        self.assertIn("--size-only", args3)
 
 
 class ChunkExcludeTests(unittest.TestCase):

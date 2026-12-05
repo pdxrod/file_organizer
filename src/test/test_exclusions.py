@@ -445,7 +445,7 @@ class SyncChangeCountTests(unittest.TestCase):
         })
         calls = []
         with mock.patch.object(
-            engine, "_run_rsync", side_effect=lambda s, t, delete=False, exclude_subdirs=None: calls.append((s, t, exclude_subdirs)) or True
+            engine, "_run_rsync", side_effect=lambda s, t, delete=False, exclude_subdirs=None, size_only=None: calls.append((s, t, exclude_subdirs)) or True
         ):
             ok = engine._run_rsync_many(src, self.dir / "dst")
         self.assertTrue(ok)
@@ -467,7 +467,7 @@ class SyncChangeCountTests(unittest.TestCase):
         })
         calls = []
         with mock.patch.object(
-            engine, "_run_rsync", side_effect=lambda s, t, delete=False, exclude_subdirs=None: calls.append(s) or True
+            engine, "_run_rsync", side_effect=lambda s, t, delete=False, exclude_subdirs=None, size_only=None: calls.append(s) or True
         ):
             engine._run_rsync_many(src, self.dir / "dst")
         self.assertEqual(calls, [src])
