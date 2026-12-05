@@ -158,6 +158,83 @@ class MainTests(unittest.TestCase):
         self.assertIn("phone", err.getvalue().lower())
 
 
+class TailLogTests(unittest.TestCase):
+    """tail_log follows the file: the initial dump prints, and new bytes
+    written afterwards keep streaming (the old code seeked to EOF before
+    every read, so the follow never printed anything)."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="tail_log_"))
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+
+    def test_missing_log_reports_and_returns(self):
+        messages = []
+        computer_entry.tail_log(
+            str(self.tmp / "nope.log"), messages.append)
+        self.assertTrue(any("not found" in m for m in messages))
+
+    def test_initial_tail_is_printed(self):
+        p = self.tmp / "g.log"
+        p.write_text("line one\nline two\n")
+        out = io.StringIO()
+        with mock.patch.object(
+            computer_entry.time, "sleep", side_effect=KeyboardInterrupt
+        ):
+            with redirect_stdout(out):
+                computer_entry.tail_log(str(p), lambda m: None)
+        self.assertIn("line one", out.getvalue())
+        self.assertIn("line two", out.getvalue())
+
+    def test_follow_prints_new_lines_appended_after_start(self):
+        p = self.tmp / "g.log"
+        p.write_text("start\n")
+        appended = []
+
+        def fake_sleep(_secs):
+            if not appended:
+                with open(p, "a") as f:
+                    f.write("new line\n")
+                appended.append(True)
+            else:
+                raise KeyboardInterrupt
+
+        out = io.StringIO()
+        with mock.patch.object(
+            computer_entry.time, "sleep", side_effect=fake_sleep
+        ):
+            with redirect_stdout(out):
+                computer_entry.tail_log(str(p), lambda m: None)
+        self.assertIn("start", out.getvalue())
+        self.assertIn("new line", out.getvalue())
+
+    def test_follow_restarts_after_truncation(self):
+        p = self.tmp / "g.log"
+        p.write_text("old content\n")
+        calls = []
+
+        def fake_sleep(_secs):
+            calls.append(1)
+            if len(calls) == 1:
+                # Simulate log rotation: the file shrinks below the
+                # last-read position, then grows again.
+                p.write_text("short\n")
+            elif len(calls) == 2:
+                with open(p, "a") as f:
+                    f.write("fresh content\n")
+            else:
+                raise KeyboardInterrupt
+
+        out = io.StringIO()
+        with mock.patch.object(
+            computer_entry.time, "sleep", side_effect=fake_sleep
+        ):
+            with redirect_stdout(out):
+                computer_entry.tail_log(str(p), lambda m: None)
+        text = out.getvalue()
+        self.assertIn("old content", text)
+        self.assertIn("fresh content", text)
+
+
 class FrozenProjectRootTests(unittest.TestCase):
     """find_project_root's frozen branch: in an installed build everything
     (config.yaml, organized/, the log) lives next to the binary."""

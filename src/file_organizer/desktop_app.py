@@ -118,7 +118,7 @@ class OrganizerGUI:
         ttk.Button(btn_frame, text="Test Run", command=self._test_run).pack(side=tk.LEFT, padx=2)
         ttk.Button(btn_frame, text="Full Cycle", command=self._full_cycle).pack(side=tk.LEFT, padx=2)
         ttk.Button(btn_frame, text="Sync Only", command=self._sync_only).pack(side=tk.LEFT, padx=2)
-        ttk.Button(btn_frame, text="Start Daemon", command=self._start_daemon).pack(side=tk.LEFT, padx=2)
+        ttk.Button(btn_frame, text="Start", command=self._start_daemon).pack(side=tk.LEFT, padx=2)
         ttk.Button(btn_frame, text="Stop", command=self._stop_daemon).pack(side=tk.LEFT, padx=2)
         ttk.Button(btn_frame, text="Exit", command=self._exit_app).pack(side=tk.RIGHT, padx=2)
 
@@ -129,7 +129,10 @@ class OrganizerGUI:
         self.log_text = scrolledtext.ScrolledText(log_frame, height=20, wrap=tk.WORD)
         self.log_text.pack(fill=tk.BOTH, expand=True)
 
-        # Try to load default config, then start the log auto-refresh
+        # Try to load default config, then start the log auto-refresh.
+        # _log_offset tracks how much of the log file the panel has
+        # already shown, so refreshes append only new lines.
+        self._log_offset = 0
         self._auto_load_config()
         self._refresh_log()
 
@@ -167,28 +170,53 @@ class OrganizerGUI:
 
     def _log(self, message):
         # _refresh_log leaves the widget DISABLED (read-only); enable it
-        # around the insert or the write silently raises.
+        # around the insert or the write silently raises. Stick to the
+        # bottom only when the user is already there, so scrolling up to
+        # read older entries isn't yanked back down on every append.
+        stick = self.log_text.yview()[1] >= 0.99
         self.log_text.configure(state=tk.NORMAL)
         self.log_text.insert(tk.END, message + "\n")
-        self.log_text.see(tk.END)
+        if stick:
+            self.log_text.see(tk.END)
         self.log_text.configure(state=tk.DISABLED)
         self.root.update_idletasks()
 
     def _refresh_log(self):
-        """Auto-refresh the log viewer every 3 seconds."""
+        """Auto-refresh the log viewer every 3 seconds.
+
+        Appends only the bytes written since the last refresh (the log
+        only ever grows), like 'organize log' follows the file — the
+        panel keeps scrolling with new entries instead of being redrawn
+        from scratch, which used to freeze it at a stale snapshot and
+        throw away the scroll position.
+        """
         try:
             log_path = resolve_log_path() if resolve_log_path else str(
                 PROJECT_ROOT / ".file_organizer.log")
             if os.path.exists(log_path):
                 with open(log_path, 'r') as f:
-                    # Read last 500 lines
-                    lines = f.readlines()
-                    content = ''.join(lines[-200:])
-                self.log_text.configure(state=tk.NORMAL)
-                self.log_text.delete(1.0, tk.END)
-                self.log_text.insert(tk.END, content)
-                self.log_text.see(tk.END)
-                self.log_text.configure(state=tk.DISABLED)
+                    f.seek(0, 2)
+                    size = f.tell()
+                    if size < self._log_offset:
+                        # Log was truncated or rotated: restart from the
+                        # end and redraw the panel once.
+                        self._log_offset = 0
+                        self.log_text.configure(state=tk.NORMAL)
+                        self.log_text.delete(1.0, tk.END)
+                        self.log_text.configure(state=tk.DISABLED)
+                    f.seek(self._log_offset)
+                    chunk = f.read()
+                    self._log_offset = f.tell()
+                if chunk:
+                    self._log(chunk.rstrip("\n"))
+                    # Keep the panel bounded: drop the oldest lines when
+                    # it grows past the cap.
+                    line_count = int(
+                        self.log_text.index('end-1c').split('.')[0])
+                    if line_count > 2000:
+                        self.log_text.configure(state=tk.NORMAL)
+                        self.log_text.delete(1.0, "500.0")
+                        self.log_text.configure(state=tk.DISABLED)
         except Exception:
             pass
         self.root.after(3000, self._refresh_log)

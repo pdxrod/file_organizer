@@ -547,7 +547,13 @@ def _stdin_ready():
 
 
 def tail_log(path, log):
-    """Print the last few lines of a log then follow it (q to stop)."""
+    """Print the last few lines of a log then follow it (q to stop).
+
+    Follow mode reads from the position the previous read ended at, so
+    new entries keep streaming like `tail -f`. (Before, each poll seeked
+    to EOF first, so the read always came back empty and the output
+    froze after the first dump.) A shrunken log restarts from the top.
+    """
     p = Path(path)
     if not p.exists():
         log(f"Log file not found: {path}")
@@ -556,8 +562,11 @@ def tail_log(path, log):
     try:
         with open(p, "r", errors="replace") as f:
             f.seek(0, 2)
-            f.seek(max(0, f.tell() - 4000))
+            size = f.tell()
+            f.seek(max(0, size - 4000))
             sys.stdout.write(f.read())
+            sys.stdout.flush()
+            pos = f.tell()
         if interactive:
             log("")
             log("Following the log — type q and press Enter to stop.")
@@ -567,7 +576,13 @@ def tail_log(path, log):
                     break
             with open(p, "r", errors="replace") as f:
                 f.seek(0, 2)
+                size = f.tell()
+                if size < pos:
+                    f.seek(0)
+                else:
+                    f.seek(pos)
                 chunk = f.read()
+                pos = f.tell()
             if chunk:
                 sys.stdout.write(chunk)
                 sys.stdout.flush()
