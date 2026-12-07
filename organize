@@ -967,7 +967,27 @@ def phone_full(log):
         "Next: the files are made available on the phone\n"
         "for the computer to collect."
     )
-    stats = sync.run_once(dry_run=False)
+    done = {"flag": False}
+    if sys.stdout.isatty():
+        import threading
+
+        def _spin():
+            frames = ("|", "/", "-", "\\")
+            i = 0
+            while not done["flag"]:
+                sys.stdout.write("\r  " + frames[i % 4]
+                                 + "  making the files available…")
+                sys.stdout.flush()
+                i += 1
+                time.sleep(0.15)
+            sys.stdout.write("\r  done\n")
+            sys.stdout.flush()
+
+        threading.Thread(target=_spin, daemon=True).start()
+    try:
+        stats = sync.run_once(dry_run=False)
+    finally:
+        done["flag"] = True
     print()
     print(f"Scan results: copied {stats.get('copied', 0)}, "
           f"held {stats.get('held', 0)}, "
