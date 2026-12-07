@@ -388,6 +388,36 @@ def _read_key() -> str:
         return ""
 
 
+def _cbreak():
+    """Put the terminal in cbreak mode (no line buffering, no echo) so
+    single keystrokes arrive immediately — select() never reports a
+    half-typed line on a line-buffered terminal. Returns (read_key,
+    restore) callables, or None when stdin isn't a real terminal.
+    read_key blocks until a key is pressed."""
+    try:
+        import termios
+        import tty
+        fd = sys.stdin.fileno()
+        old = termios.tcgetattr(fd)
+        tty.setcbreak(fd)
+
+        def read_key():
+            try:
+                return sys.stdin.read(1)
+            except (OSError, ValueError):
+                return ""
+
+        def restore():
+            try:
+                termios.tcsetattr(fd, termios.TCSADRAIN, old)
+            except (OSError, ValueError):
+                pass
+
+        return read_key, restore
+    except Exception:  # noqa: BLE001 — not a tty (pipes, mocks, …)
+        return None
+
+
 def tail_log(path, log):
     """Print the last few lines of a log then follow it (q to stop).
 
@@ -401,6 +431,8 @@ def tail_log(path, log):
         log(f"Log file not found: {path}")
         return
     interactive = sys.stdin.isatty()
+    cbreak = _cbreak() if interactive else None
+    read_key = cbreak[0] if cbreak else (lambda: sys.stdin.read(1))
     try:
         with open(p, "r", errors="replace") as f:
             f.seek(0, 2)
@@ -411,10 +443,10 @@ def tail_log(path, log):
             pos = f.tell()
         if interactive:
             log("")
-            log("Following the log — press q to stop.")
+            log("Following the log — press q (or x) to stop.")
         while True:
             if interactive and _stdin_ready():
-                if _read_key() in ("q", "Q", "x", "X"):
+                if read_key() in ("q", "Q", "x", "X"):
                     break
             with open(p, "r", errors="replace") as f:
                 f.seek(0, 2)
@@ -431,6 +463,9 @@ def tail_log(path, log):
             time.sleep(0.5)
     except KeyboardInterrupt:
         pass
+    finally:
+        if cbreak:
+            cbreak[1]()
     log("")
 
 
