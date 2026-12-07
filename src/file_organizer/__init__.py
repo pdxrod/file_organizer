@@ -7,6 +7,6 @@ Syncs folders bidirectionally or one-way using rsync.
 Handles .git, .venv, and other development folders intelligently.
 """
 
-__version__ = "2.9.0"
+__version__ = "2.10.0"
 __author__ = "DeepSeek"
 __license__ = "MIT"

@@ -740,7 +740,7 @@ class TailLogQuitTests(unittest.TestCase):
              mock.patch("time.sleep"), \
              mock.patch("sys.stdout", io.StringIO()):
             organize.tail_log(self.path, self._log)  # returns, not loops
-        self.assertTrue(any("any key" in m for m in self.lines))
+        self.assertTrue(any("press q" in m for m in self.lines))
 
     def test_uppercase_q_also_stops(self):
         with mock.patch.object(sys.stdin, "isatty", return_value=True), \
@@ -750,15 +750,23 @@ class TailLogQuitTests(unittest.TestCase):
              mock.patch("sys.stdout", io.StringIO()):
             organize.tail_log(self.path, self._log)
 
-    def test_any_key_stops_interactive_follow(self):
-        # Like `git log`: ANY key ends the follow — not just q.
+    def test_x_also_stops_interactive_follow(self):
         with mock.patch.object(sys.stdin, "isatty", return_value=True), \
              mock.patch.object(organize, "_stdin_ready", return_value=True), \
-             mock.patch.object(sys.stdin, "read", return_value="a"), \
+             mock.patch.object(sys.stdin, "read", return_value="x"), \
              mock.patch("time.sleep") as sl, \
              mock.patch("sys.stdout", io.StringIO()):
             organize.tail_log(self.path, self._log)  # returns, not loops
         sl.assert_not_called()
+
+    def test_other_keys_keep_following(self):
+        # A non-q/x key must not stop the follow; Ctrl+C still interrupts.
+        with mock.patch.object(sys.stdin, "isatty", return_value=True), \
+             mock.patch.object(organize, "_stdin_ready", return_value=True), \
+             mock.patch.object(sys.stdin, "read", return_value="a"), \
+             mock.patch("time.sleep", side_effect=KeyboardInterrupt), \
+             mock.patch("sys.stdout", io.StringIO()):
+            organize.tail_log(self.path, self._log)  # exits via interrupt
 
     def test_non_interactive_never_reads_stdin(self):
         ready = mock.Mock()
@@ -851,6 +859,13 @@ class ComputerFullTests(unittest.TestCase):
 
     def test_x_cancels_before_anything_runs(self):
         with mock.patch.object(organize, "_read_key", return_value="x"), \
+             mock.patch("sys.stdout", io.StringIO()):
+            with self.assertRaises(SystemExit) as ctx:
+                organize._full_pause("Ready?")
+        self.assertEqual(ctx.exception.code, 0)
+
+    def test_q_also_cancels(self):
+        with mock.patch.object(organize, "_read_key", return_value="q"), \
              mock.patch("sys.stdout", io.StringIO()):
             with self.assertRaises(SystemExit) as ctx:
                 organize._full_pause("Ready?")

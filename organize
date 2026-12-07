@@ -574,11 +574,11 @@ def tail_log(path, log):
             pos = f.tell()
         if interactive:
             log("")
-            log("Following the log — press any key to stop.")
+            log("Following the log — press q to stop.")
         while True:
             if interactive and _stdin_ready():
-                _read_key()
-                break
+                if _read_key() in ("q", "Q", "x", "X"):
+                    break
             with open(p, "r", errors="replace") as f:
                 f.seek(0, 2)
                 size = f.tell()
@@ -762,14 +762,14 @@ def _full_pause(prompt: str) -> None:
     print()
     print(prompt)
     print()
-    print("Press Enter to continue, or press x to cancel... ")
+    print("Press Enter to continue, or press q or x to cancel... ")
     while True:
         try:
             key = _read_key()
         except KeyboardInterrupt:
             print("\nStopped.")
             raise SystemExit(130)
-        if key in ("x", "X"):
+        if key in ("x", "X", "q", "Q"):
             print("Stopped.")
             raise SystemExit(0)
         if key in ("\r", "\n"):
