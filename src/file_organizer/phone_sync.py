@@ -689,6 +689,36 @@ def resolve_config_path(requested: str) -> str:
     return requested
 
 
+# The computer pushes its config.yaml's phone: section here (shared
+# storage, adb-writable without root). The phone program adopts it
+# silently — the computer's config.yaml is the ONE config file.
+_PUSHED_CONFIG = "/storage/emulated/0/file_organizer/phone_sync_config.yaml"
+
+
+def _adopt_pushed_config(local_config_path: str) -> None:
+    """Adopt phone settings pushed from the computer (organize push / the
+    'full' phone handoff). Nothing is parsed here — the computer already
+    extracted the phone: section — so this is a plain, dependency-free
+    file copy that only happens when the pushed settings changed."""
+    pushed = Path(_PUSHED_CONFIG)
+    try:
+        if not pushed.exists():
+            return
+        new_content = pushed.read_text(encoding="utf-8")
+    except OSError:
+        return
+    if not new_content.strip():
+        return
+    local = Path(local_config_path)
+    try:
+        if local.exists() and local.read_text(encoding="utf-8") == new_content:
+            return
+        local.write_text(new_content, encoding="utf-8")
+        logger.info("phone settings updated from the computer")
+    except OSError as e:
+        logger.warning("could not adopt pushed phone settings: %s", e)
+
+
 def _default_config() -> dict:
     """Return sensible default configuration."""
     return {
@@ -2031,6 +2061,9 @@ def main(argv=None):
         ]
     args = parser.parse_args(argv)
     args.config = resolve_config_path(args.config)
+    # The computer's config.yaml is the ONE config file — adopt phone
+    # settings pushed over USB before anything reads the config.
+    _adopt_pushed_config(args.config)
 
     # ── Special commands ──
 

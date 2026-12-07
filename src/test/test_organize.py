@@ -81,10 +81,13 @@ class SubcommandMappingTests(unittest.TestCase):
         self.assertEqual(mapped, ["test"])
         self.assertEqual(handled, "test")
 
-    def test_computer_full_is_guided_runner(self):
+    def test_full_is_shared_by_both_devices(self):
+        # 'full' runs the whole pipeline on the computer, the phone's
+        # half (rename held files + copy ready files) on the phone.
         mapped, handled = organize.map_command("computer", ["full"])
-        self.assertEqual(mapped, ["full"])
-        self.assertEqual(handled, "full")
+        self.assertEqual((mapped, handled), (["full"], "full"))
+        mapped, handled = organize.map_command("phone", ["full"])
+        self.assertEqual((mapped, handled), (["full"], "full"))
 
     def test_full_is_case_and_dash_insensitive(self):
         for spelling in ("full", "Full", "FULL", "-full", "--FULL"):
@@ -116,13 +119,14 @@ class SubcommandMappingTests(unittest.TestCase):
         # Regression: `list` and `push` used to be dropped, so every ADB
         # subcommand ran phone_pull.sh with no flags (plain pull mode).
         self.assertEqual(organize.adb_argv(["pull"]), [])
-        self.assertEqual(organize.adb_argv(["push"]), ["--push"])
+        self.assertEqual(organize.adb_argv(["push"]),
+                         ["--push", "--push-config"])
         self.assertEqual(organize.adb_argv(["list"]), ["--list"])
 
     def test_adb_subcommand_extra_flags_pass_through(self):
         self.assertEqual(
             organize.adb_argv(["push", "--dry-run"]),
-            ["--push", "--dry-run"],
+            ["--push", "--push-config", "--dry-run"],
         )
         self.assertEqual(
             organize.adb_argv(["pull", "--device", "R5G123", "-v"]),
@@ -209,13 +213,13 @@ class SubcommandMappingTests(unittest.TestCase):
         self.assertIsNone(handled)
         self.assertIn("--rename-held", organize.PHONE_PASSTHROUGH)
 
-    def test_computer_rename_is_explained_not_passed_through(self):
+    def test_computer_rename_maps_to_the_rename_plan(self):
         # Regression: `organize rename` on a computer used to reach the
         # computer CLI and die with 'unrecognized arguments: rename'.
         for spelling in ("rename", "RENAME", "--Rename"):
             mapped, handled = organize.map_command("computer", [spelling])
-            self.assertEqual(handled, "phone-only-rename", spelling)
-            self.assertEqual(mapped, [], spelling)
+            self.assertIsNone(handled, spelling)
+            self.assertEqual(mapped, ["--rename"], spelling)
 
     def test_computer_scan_once_is_not_flagged_phone_only(self):
         # scan-once is a valid computer flag too — must still pass through.
@@ -232,9 +236,9 @@ class SubcommandMappingTests(unittest.TestCase):
 
 
 class UsageTests(unittest.TestCase):
-    def test_computer_usage_mentions_test_real(self):
+    def test_computer_usage_mentions_scan_and_start(self):
         text = organize.usage("computer")
-        self.assertIn("test-real", text)
+        self.assertIn("./organize scan", text)
         self.assertIn("./organize start", text)
         self.assertIn("computer", text)
 
@@ -370,19 +374,15 @@ class MainEntryTests(unittest.TestCase):
                 buf.getvalue().strip(), f"organize {__version__}", spelling
             )
 
-    def test_rename_on_computer_prints_phone_only_message(self):
-        """`organize rename` on a computer must explain itself instead of
-        leaking the computer CLI's argparse error."""
-        import io
-        from contextlib import redirect_stderr
-        buf = io.StringIO()
-        with redirect_stderr(buf):
-            code = organize.main(["--computer", "rename"])
-        self.assertEqual(code, 1)
-        text = buf.getvalue()
-        self.assertIn("only works on the phone", text)
-        self.assertIn("./organize route", text)
-        self.assertNotIn("unrecognized arguments", text)
+    def test_phone_rename_still_maps_to_rename_held(self):
+        # `organize rename` means different things per device: held-file
+        # renames on the phone, the rename plan on a computer.
+        mapped, handled = organize.map_command("phone", ["rename"])
+        self.assertEqual(mapped, ["--rename-held"])
+        self.assertIsNone(handled)
+        mapped, handled = organize.map_command("computer", ["rename"])
+        self.assertEqual(mapped, ["--rename"])
+        self.assertIsNone(handled)
 
     def test_usage_mentions_version_command(self):
         for platform in ("computer", "phone"):
@@ -431,15 +431,15 @@ class WrongDeviceTests(unittest.TestCase):
     never leak the local CLI's 'unrecognized arguments' error."""
 
     COMPUTER_ONLY = [
-        "full", "test-real", "sync", "dedupe", "cleanup", "clean",
-        "git-preview", "git-init", "collapse-renames",
+        "test-real", "sync", "dedupe", "cleanup",
+        "clean", "git", "git-real", "rename-real",
+        "misc-sweep", "misc-sweep-real",
         "route", "route-real", "route-status", "route-undo",
         "sort", "sort-real", "sort-status", "sort-undo",
         "gui", "web", "pull", "push", "list",
     ]
 
-    PHONE_ONLY = ["rename", "dry-run", "stats", "find-cloud-drives",
-                  "make-config"]
+    PHONE_ONLY = ["dry-run", "stats", "find-cloud-drives", "make-config"]
 
     def test_phone_running_computer_commands_explains_them(self):
         for cmd in self.COMPUTER_ONLY:

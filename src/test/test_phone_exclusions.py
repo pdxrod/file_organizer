@@ -10,6 +10,7 @@ Covers:
 """
 
 import os
+import shutil
 import sys
 import tempfile
 import time
@@ -373,6 +374,52 @@ class IdleBackoffTests(unittest.TestCase):
         cfg = phone_sync._default_config()
         self.assertIn("idle_backoff_factor", cfg)
         self.assertIn("idle_backoff_max_multiplier", cfg)
+
+
+class PushedConfigAdoptionTests(unittest.TestCase):
+    """The computer's config.yaml is the ONE config file: its phone:
+    section is pushed to shared storage and phone_sync adopts it
+    silently — a plain copy, no parsing, only when it changed."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="pushed_cfg_"))
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.pushed = self.tmp / "pushed" / "phone_sync_config.yaml"
+        self.pushed.parent.mkdir(parents=True)
+        self.local = self.tmp / "phone_sync_config.yaml"
+        self._orig_pushed = phone_sync._PUSHED_CONFIG
+        phone_sync._PUSHED_CONFIG = str(self.pushed)
+
+    def tearDown(self):
+        phone_sync._PUSHED_CONFIG = self._orig_pushed
+
+    def test_adopts_when_local_missing(self):
+        self.pushed.write_text("target_directory: /x\n")
+        phone_sync._adopt_pushed_config(str(self.local))
+        self.assertTrue(self.local.exists())
+        self.assertIn("target_directory", self.local.read_text())
+
+    def test_adopts_when_changed(self):
+        self.local.write_text("old: 1\n")
+        self.pushed.write_text("new: 2\n")
+        phone_sync._adopt_pushed_config(str(self.local))
+        self.assertEqual(self.local.read_text(), "new: 2\n")
+
+    def test_no_rewrite_when_same(self):
+        self.local.write_text("same\n")
+        self.pushed.write_text("same\n")
+        before = self.local.stat().st_mtime_ns
+        phone_sync._adopt_pushed_config(str(self.local))
+        self.assertEqual(self.local.stat().st_mtime_ns, before)
+
+    def test_missing_pushed_file_is_noop(self):
+        phone_sync._adopt_pushed_config(str(self.local))
+        self.assertFalse(self.local.exists())
+
+    def test_empty_pushed_file_is_noop(self):
+        self.pushed.write_text("")
+        phone_sync._adopt_pushed_config(str(self.local))
+        self.assertFalse(self.local.exists())
 
 
 if __name__ == "__main__":

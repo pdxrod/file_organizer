@@ -408,6 +408,26 @@ def _router(cfg: Dict, input_fn, output_fn) -> None:
         drives=cfg.get("drives"),
     )
 
+    # Misc folders: only the FOLDERS are edited here — kinds and
+    # patterns are config.yaml-only details, never prompted.
+    misc_entries = [m for m in (router.get("misc_folders") or [])
+                    if isinstance(m, dict) and m.get("folder")]
+    misc_paths = edit_path_list(
+        "Misc folders",
+        [m["folder"] for m in misc_entries],
+        "Parking spots for loose files that would otherwise clutter a\n"
+        "category folder. './organize tidy' sweeps matching files into\n"
+        "them. An entry with no kinds or patterns is the catch-all —\n"
+        "the router sends files it can't place there. (Kinds and\n"
+        "patterns are only edited in config.yaml itself.)",
+        input_fn, output_fn, example="MAIN_DRIVE/misc",
+        drives=cfg.get("drives"),
+    )
+    by_folder = {m["folder"]: m for m in misc_entries}
+    router["misc_folders"] = [
+        by_folder.get(f, {"folder": f}) for f in misc_paths
+    ]
+
     router.setdefault("year_subfolders", True)
     if _toggle(
         router, "year_subfolders", "Year subfolders",

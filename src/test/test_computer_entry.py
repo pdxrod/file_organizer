@@ -32,6 +32,28 @@ class CommandMapTests(unittest.TestCase):
         self.assertEqual(computer_entry.map_command(["tidy-real"]),
                          (["--REAL", "--tidy"], None))
 
+    def test_git_and_git_real_map(self):
+        self.assertEqual(computer_entry.map_command(["git"]),
+                         (["--git"], None))
+        self.assertEqual(computer_entry.map_command(["git-real"]),
+                         (["--REAL", "--git"], None))
+
+    def test_rename_and_rename_real_map(self):
+        self.assertEqual(computer_entry.map_command(["rename"]),
+                         (["--rename"], None))
+        self.assertEqual(computer_entry.map_command(["rename-real"]),
+                         (["--REAL", "--rename"], None))
+
+    def test_old_spellings_still_map(self):
+        self.assertEqual(computer_entry.map_command(["git-preview"]),
+                         (["--git"], None))
+        self.assertEqual(computer_entry.map_command(["git-init"]),
+                         (["--REAL", "--git"], None))
+        self.assertEqual(computer_entry.map_command(["rename-by-content"]),
+                         (["--rename"], None))
+        self.assertEqual(computer_entry.map_command(["collapse-renames"]),
+                         (["--rename"], None))
+
     def test_case_and_dashes_are_ignored(self):
         self.assertEqual(computer_entry.map_command(["--AUTO"]),
                          (["--REAL", "--scan-once"], None))
@@ -48,9 +70,9 @@ class CommandMapTests(unittest.TestCase):
                          (["test"], "test"))
 
     def test_phone_only_commands_are_explained(self):
-        mapped, handled = computer_entry.map_command(["rename"])
+        mapped, handled = computer_entry.map_command(["stats"])
         self.assertEqual(handled, "phone-only")
-        self.assertEqual(mapped[0], "rename")
+        self.assertEqual(mapped[0], "stats")
 
     def test_unknown_tokens_pass_through(self):
         self.assertEqual(computer_entry.map_command(["--REAL"]),
@@ -153,7 +175,7 @@ class MainTests(unittest.TestCase):
     def test_phone_only_command_explains(self):
         err = io.StringIO()
         with redirect_stderr(err):
-            rc = computer_entry.main(["rename"])
+            rc = computer_entry.main(["stats"])
         self.assertEqual(rc, 1)
         self.assertIn("phone", err.getvalue().lower())
 

@@ -90,18 +90,19 @@ which commands to use.
                         # Enter keeps a value, e edits (a drive's name AND
                         # folder), x quits without saving, s saves and quits
                         # (on a phone the same editor edits phone_sync_config.yaml)
-./organize test-real    # one production scan (alias: scan)
+./organize scan         # one production run
+./organize full         # EVERYTHING (see below)
 ./organize sync         # sync folders only
 ./organize dedupe       # remove duplicate files only
 ./organize cleanup      # remove broken/stale symlinks
 ./organize clean        # wipe the organized folder + log, fresh scan
-./organize git-preview  # which folders would get 'git init'
-./organize git-init     # run auto-git for real
-./organize collapse-renames  # plan 'foo (1).png' family collapse
+./organize git          # plan: which folders would get 'git init'
+./organize git-real     # run auto-git for real
 ./organize route        # PLAN where files go (by name + content)
 ./organize route-real   # actually move files into place
-./organize route-status # show the plan / decisions so far
 ./organize route-undo   # put the last moved files back
+./organize rename       # plan: content-based names + '(1)' copy-name tidy
+./organize rename-real  # actually rename them
 ./organize gui          # desktop app
 ./organize web          # web UI
 ./organize pull         # pull phone staging over USB (adb)
@@ -338,26 +339,43 @@ cleanup.
 
 | Command | What it does |
 |---------|--------------|
-| `start` | Start in the background (production mode, continuous) |
-| `stop` / `restart` / `status` | Control the background process |
-| `log` | Tail `.file_organizer.log` (in the file_organizer folder) |
-| `test` | **Guided end-to-end test** — one command walks the whole phone → computer → cloud pipeline, telling you what to do next and waiting for Enter between steps |
-| `full` | **Guided EVERYTHING run** — detects a plugged-in phone, tells you to run `./organize rename` + `./organize scan` there and come back, then runs `auto` + `route-real` + `tidy-real` on the computer (see below) |
-| `sanity` | Single **dry-run** cycle — nothing real is changed |
-| `test-real` (aliases `scan`, `auto`) | Single production cycle |
-| `sync` | Folder synchronization only |
-| `dedupe` | Deduplication only |
-| `clean` | Wipe the `organized` folder and the log, then a fresh scan |
-| `cleanup` | Remove broken/stale soft links from the `organized` folder |
-| `git-preview` / `git-init` | Preview or run auto-git |
-| `collapse-renames` | Plan the 'foo (1).png' family collapse (dry-run; add `real` to apply) |
-| `route` / `route-real` | Plan / apply smart routing into buckets by name + content, with year subfolders (e.g. `~/Pictures/2018`, `~/pol/2019`, `~/Videos/2026`), a videos bucket, duplicate deletion and `organized/<keyword>/` links |
-| `route-status` / `route-undo` | Show routing decisions / put the last moves back |
-| `gui` / `web` | Desktop GUI / web UI |
+| `start` | Keep it running in the background |
+| `stop` / `restart` / `status` | Control the background program |
+| `log` | Follow the log (q to stop) |
+| `test` | **Guided end-to-end test** — walks the whole phone → computer → cloud pipeline, telling you what to do next |
+| `full` | **The one command that does everything** (that's switched ON in config.yaml) — prompts you for the phone handoff when a phone is plugged in, then sort, links, sync, auto-git, dedup, routing, naming + tidy, misc sweep |
+| `sanity` | A safe dry run — shows what WOULD happen, changes nothing |
+| `scan` | One production run |
+| `sync` | Sync folders only |
+| `dedupe` | Remove duplicate files |
+| `clean` | Fresh start — wipe the `organized` folder and the log |
+| `cleanup` | Clear out broken shortcuts in `organized` |
+| `git` / `git-real` | Plan / run auto-git (init + first commit per folder) |
+| `route` / `route-real` | Plan / move new files into their buckets (politics, pictures, videos, documents…) |
+| `route-undo` | Put the last routed files back |
+| `rename` / `rename-real` | Plan / give files sensible names: reads their content, and tidies up `photo (1).png`-style copy names |
+| `tidy` / `tidy-real` | Plan / do the full tidy-up: content names, year folders, folder tidy, misc sweep, Music backup |
+| `gui` / `web` | Desktop app / web page |
 | `pull` / `push` / `list` | Phone ↔ computer over USB (adb) |
-| `config` | Guided editor: change config.yaml section by section, no text editor. Enter keeps a value, `e` edits (a drive's name AND folder), `x` quits without saving, `s` saves and quits. Runs automatically when you run plain `./organize` with a missing or invalid config.yaml |
+| `config` | Change your settings, step by step — no text editor needed |
 | `setup` | First-time setup (config + will-it-work report) |
 | `version` | Print the version number |
+
+One rule to remember: any command that CHANGES things has a twin ending
+in `-real`. Run the plain command first to see the plan; add `-real`
+when you're happy with it. Old command names (`git-preview`,
+`git-init`, `rename-by-content`, `collapse-renames`) still work.
+
+### When things get renamed
+
+`rename` gives files names that say what they are, and it only touches
+files whose current names look machine-made (`4665.jpg`, `latest_16.txt`,
+`IMG-20240219-WA0000`…). Files you named yourself are never touched.
+Images are read with OCR; when no text is found and AI naming is on
+(`router.deepseek.ai_names`), the scene is described from its visual
+labels. Text files are summarised the same way. A date found in the
+content ("Oct 6, 2025") becomes a `20251006-` prefix, and the year-sort
+step then files it under the right year folder.
 
 The desktop GUI (`./organize gui`) needs Tk 8.6+ — Apple's bundled
 python3 has Tk 8.5, which draws an empty black window on modern macOS.
@@ -546,8 +564,10 @@ thing, one command does it all:
 ./organize full
 ```
 
-On the computer, `full` walks the whole production pipeline with one
-Enter-pause per stage:
+(`full` means full: everything below, in order — but only the parts
+switched ON in config.yaml; e.g. with `auto_git: false` it never touches
+git.) It walks the whole production pipeline with one Enter-pause per
+stage:
 
 1. **Phone handoff** — when a phone is plugged in (USB debugging ON,
    showing `device` in `./organize list`), it tells you to run on the
@@ -555,23 +575,25 @@ Enter-pause per stage:
 
    ```bash
    cd ~/file_organizer
-   ./organize rename    # rename held files one by one (d deletes, x stops)
-   ./organize scan      # copies the ready files into the staging folder
+   ./organize full      # the phone's half: rename held files one by
+                        # one, copy the ready files into the staging
+                        # folder, then send you back to the computer
    ```
 
    Then you come back to the computer and press Enter. No phone
    connected? It says so, skips the handoff, and runs the computer half
    anyway.
 
-2. **`./organize auto`** — pulls the phone's staging folder, analyzes
-   file contents, builds the `organized` soft-link tree, syncs the drive
-   pairs, runs auto-git, and deduplicates.
+2. **`./organize auto`** — pulls the phone's staging folder, builds the
+   `organized` link tree, syncs your drive pairs, runs auto-git, and
+   removes duplicates (including `photo (1).png` copy clutter).
 
 3. **`./organize route-real`** — moves files into their category and
    year folders (changed your mind? `./organize route-undo`).
 
-4. **`./organize tidy-real`** — OCR-renames generic-named images, sorts
-   dated files into year subfolders, tidies folders, and mirrors Music to
+4. **`./organize tidy-real`** — gives machine-named files sensible
+   names, sorts dated files into year subfolders, tidies folders,
+   sweeps loose files into your misc folders, and backs up Music to
    Proton Drive.
 
 A background daemon is stopped for the run and started again afterwards.

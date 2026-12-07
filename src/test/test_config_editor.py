@@ -562,9 +562,10 @@ class RouterEditorTests(unittest.TestCase):
 
     # After the category and keyword prompts the walk always asks these,
     # in order: route roots, watch folders, watch-on-cycles, rename
-    # folders, year folders, year subfolders toggle, year categories,
-    # DeepSeek toggle, OCR toggle, OCR budget, largest content file.
-    KEEP_REST = ("", "", "", "", "", "", "", "", "", "", "")
+    # folders, year folders, misc folders, year subfolders toggle, year
+    # categories, DeepSeek toggle, OCR toggle, OCR budget, largest
+    # content file.
+    KEEP_REST = ("", "", "", "", "", "", "", "", "", "", "", "")
 
     def test_adds_custom_category_with_keywords(self):
         cfg = {"router": {"enabled": True, "action": "move",
@@ -720,6 +721,7 @@ class RouterEditorTests(unittest.TestCase):
             "",                  # watch-on-cycles: keep ON
             "",                  # rename folders: done
             "",                  # year folders: done
+            "",                  # misc folders: done
             "",                  # year subfolders: keep ON
             "pictures, videos",  # year categories: edited
             "",                  # deepseek: keep OFF

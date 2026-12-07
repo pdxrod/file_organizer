@@ -230,6 +230,7 @@ OPTIONS:
   --list           List connected ADB devices
   --device ID      Use a specific device (default: all connected)
   --push           Push mode: copy files from remote_stage TO the phone
+  --push-config    Push the computer's phone settings to the phone
   --dry-run        Show what would be synced without copying
   --quiet          Only print warnings/errors (used by ./organize auto)
   --verbose        Verbose output
@@ -641,6 +642,40 @@ do_pull() {
     return 0
 }
 
+# ── Config push ──────────────────────────────────────────────────────────────
+# The computer's config.yaml is the ONE config file: its phone: section is
+# extracted and pushed to shared storage, and the phone program adopts it
+# silently on its next run. No editing on the phone, ever.
+
+do_push_config() {
+    local device_id="$1"
+    local phone_cfg_dir="${ANDROID_BASE}/file_organizer"
+    local tmp_cfg
+    tmp_cfg=$(mktemp "${TMPDIR:-/tmp}/phone_settings.XXXXXX.yaml") || return 1
+    python3 <<PYEOF > "$tmp_cfg"
+import yaml
+try:
+    cfg = yaml.safe_load(open('$CONFIG_YAML')) or {}
+except Exception:
+    cfg = {}
+if isinstance(cfg, dict) and isinstance(cfg.get('phone'), dict):
+    phone = cfg['phone']
+elif isinstance(cfg, dict) and ('source_directories' in cfg or 'target_directory' in cfg):
+    phone = cfg
+else:
+    phone = {}
+yaml.safe_dump(phone, default_flow_style=False, sort_keys=False, allow_unicode=True)
+PYEOF
+    adb_t "$ADB" -s "$device_id" shell "mkdir -p '$phone_cfg_dir'" 2>/dev/null || true
+    if adb_t "$ADB" -s "$device_id" push "$tmp_cfg" "$phone_cfg_dir/phone_sync_config.yaml" >/dev/null 2>&1; then
+        dbg "Pushed phone settings to $device_id"
+    else
+        warn "Could not push phone settings to $device_id"
+    fi
+    rm -f "$tmp_cfg"
+    return 0
+}
+
 # ── Push mode ────────────────────────────────────────────────────────────────
 
 do_push() {
@@ -764,6 +799,10 @@ main() {
                 mode="push"
                 shift
                 ;;
+            --push-config|-push-config|push-config)
+                push_config="true"
+                shift
+                ;;
             --device|-device|device)
                 device_id="$2"
                 shift 2
@@ -842,6 +881,9 @@ main() {
     # Process each device
     local exit_code=0
     for dev in $devices; do
+        if [[ "${push_config:-false}" == "true" ]]; then
+            do_push_config "$dev" || exit_code=1
+        fi
         case "$mode" in
             pull)
                 do_pull "$dev" "$dry_run" || exit_code=1

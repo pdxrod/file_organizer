@@ -396,13 +396,15 @@ def main(argv=None):
     parser.add_argument("--scan-once", action="store_true", help="Run one cycle then exit")
     parser.add_argument("--sync-only", action="store_true", help="Only sync folders")
     parser.add_argument("--dedupe-only", action="store_true", help="Only run deduplication")
-    parser.add_argument("--git-preview", action="store_true", help="Preview which folders would get git init (no changes)")
-    parser.add_argument("--git-init", action="store_true", help="Run auto-git: init, .gitignore, add, commit")
+    parser.add_argument("--git", "--git-preview", dest="git",
+                        action="store_true",
+                        help="Show which folders would get git init — "
+                             "'organize git-real' actually runs it")
     parser.add_argument("--cleanup", action="store_true", help="Remove broken and stale symlinks from the organized folder")
-    parser.add_argument("--collapse-renames", action="store_true",
-                        help="Collapse 'foo (1).png' families and delete "
-                             "identical '_N' duplicates — shows a plan, "
-                             "applies only with --REAL")
+    parser.add_argument("--rename", "--rename-by-content", "--collapse-renames",
+                        dest="rename", action="store_true",
+                        help="Plan content-based renames and '(1)'/copy-name "
+                             "cleanups — 'organize rename-real' applies")
     parser.add_argument("--route", action="store_true",
                         help="Route files into pol/dev/dev-ml/Pictures/Videos/"
                              "Music/Documents/misc by name AND content (dry-run "
@@ -413,10 +415,6 @@ def main(argv=None):
                         default=None, metavar="N",
                         help="Undo the last N router moves (all if no N); "
                              "moves files back only with --REAL")
-    parser.add_argument("--rename-by-content", action="store_true",
-                        help="Rename images with auto-generated names "
-                             "(4665.jpg, IMG-…, Screenshot_…) from their "
-                             "OCR text — plan unless --REAL")
     parser.add_argument("--misc-sweep", action="store_true",
                         help="Sweep loose files into the router.misc_folders "
                              "configured in config.yaml — plan unless --REAL")
@@ -501,27 +499,6 @@ def main(argv=None):
     # it is always visible, even in dry-run mode.
     out_dir = ensure_output_dir(config)
     logger.info("Organized folder: %s", out_dir)
-
-    if args.collapse_renames:
-        # Item 10: plan first, apply only with --REAL.
-        from file_organizer.rename_family import (
-            collapse_in_tree, format_actions, apply_collapse,
-        )
-        actions = []
-        for folder in _collapse_folders(config):
-            root = Path(folder)
-            if not root.exists():
-                logger.warning("Collapse: skipping missing folder %s", root)
-                continue
-            actions.extend(collapse_in_tree(root))
-        print("=== Rename-family collapse plan ===")
-        print(format_actions(actions))
-        if real_mode:
-            stats = apply_collapse(actions, dry_run=False)
-            print(f"Applied: {stats}")
-        else:
-            print("No changes made. Run with --REAL to apply.")
-        return
 
     if args.route_status:
         import json as _json
@@ -636,33 +613,54 @@ def main(argv=None):
                   "last moves back.")
         return
 
-    if args.rename_by_content:
+    if args.rename:
         from file_organizer.router import Router
+        from file_organizer.rename_family import (
+            collapse_in_tree, format_actions, apply_collapse,
+        )
         router = Router(config)
         roots_desc = ", ".join(
             str(r) for r in router.rename_folders) or "?"
-        print("=== Rename-by-content plan — nothing renamed yet ==="
+        print("=== Rename plan — nothing changed yet ==="
               if not real_mode
-              else "=== Renaming images from their text ===")
-        print(f"Sweeping: {roots_desc}")
+              else "=== Rename — applying ===")
+
+        print(f"\n[1/2] Content-based names, sweeping: {roots_desc}")
         stats = router.rename_pass(apply=real_mode)
-        print(f"Scanned {stats['scanned']} image(s); "
+        print(f"  Scanned {stats['scanned']} file(s); "
               f"{stats['eligible']} had auto-generated names; "
               f"OCR read {stats['ocr_used']} of them.")
         if stats["renames"]:
             verb = "Renamed" if real_mode else "Would rename"
-            print(f"\n{verb} {len(stats['renames'])} file(s):")
+            print(f"  {verb} {len(stats['renames'])} file(s):")
             for line in stats["renames"][:200]:
-                print(f"  {line}")
+                print(f"    {line}")
             if len(stats["renames"]) > 200:
-                print(f"  … and {len(stats['renames']) - 200} more")
+                print(f"    … and {len(stats['renames']) - 200} more")
         else:
-            print("\nNo renames planned — nothing matched the generic "
+            print("  No content renames — nothing matched the generic "
                   "name patterns or no readable text was found.")
-        if not real_mode:
-            print("\nNothing was renamed — this is just a plan.")
-            print("Run './organize rename-by-content-real' to rename for "
-                  "real.")
+
+        print("\n[2/2] '(1)' / 'foo 1.png' copy-name cleanup:")
+        actions = []
+        for folder in _collapse_folders(config):
+            root = Path(folder)
+            if not root.exists():
+                logger.warning("Collapse: skipping missing folder %s", root)
+                continue
+            actions.extend(collapse_in_tree(root))
+        summary = format_actions(actions)
+        if summary.strip():
+            print("  " + summary.replace("\n", "\n  ").rstrip())
+        else:
+            print("  (none — no 'foo (1).png' families or copy-name "
+                  "clutter found)")
+        if real_mode:
+            applied = apply_collapse(actions, dry_run=False)
+            print(f"  Applied: {applied}")
+        else:
+            print("\nNothing was changed — this is just a plan.")
+            print("Run './organize rename-real' to apply everything.")
         return
 
     if args.misc_sweep:
@@ -834,34 +832,42 @@ def main(argv=None):
         logger.info("Cleanup complete: removed %d symlinks.", removed)
         return
 
-    if args.git_preview:
-        import json
+    if args.git:
         auto_git = AutoGit(config)
+        if real_mode:
+            if not auto_git.enabled:
+                print("Auto-git is disabled in config. Nothing to do.")
+                print("To switch it on: set auto_git: true in config.yaml "
+                      "(or run './organize config').")
+            else:
+                print(f"Running auto-git on: "
+                      f"{', '.join(auto_git._auto_git_folders)}")
+                summary = auto_git.scan_and_init()
+                print(f"Scanned: {summary['scanned']}, Initialized: "
+                      f"{summary['initialized']}, "
+                      f"Skipped: {summary['skipped']}")
+                print("Check %s for details."
+                      % resolve_log_path(args.config))
+            return
         result = auto_git.preview()
         if not result["enabled"]:
             print(result["message"])
+            print("To switch it on: set auto_git: true in config.yaml "
+                  "(or run './organize config').")
         else:
-            print(f"Auto-git is enabled. Scanning: {', '.join(result['auto_git_folders'])}")
-            print(f"Folders that would get 'git init': {result['candidate_count']}")
+            print(f"Auto-git is enabled. Scanning: "
+                  f"{', '.join(result['auto_git_folders'])}")
+            print(f"Folders that would get 'git init': "
+                  f"{result['candidate_count']}")
             print()
             for c in result["candidates"]:
                 print(f"  {c['path']}")
                 print(f"    Reason: {c['reason']}")
             if result["candidate_count"] == 0:
-                print("  (none — all folders already have .git or don't qualify)")
+                print("  (none — all folders already have .git "
+                      "or don't qualify)")
             print()
-            print("No changes were made. Run with --git-init to apply.")
-        return
-
-    if args.git_init:
-        auto_git = AutoGit(config)
-        if not auto_git.enabled:
-            print("Auto-git is disabled in config. Nothing to do.")
-        else:
-            print(f"Running auto-git on: {', '.join(auto_git._auto_git_folders)}")
-            summary = auto_git.scan_and_init()
-            print(f"Scanned: {summary['scanned']}, Initialized: {summary['initialized']}, Skipped: {summary['skipped']}")
-            print("Check %s for details." % resolve_log_path(args.config))
+            print("No changes made — run './organize git-real' to apply.")
         return
 
     # Daemon mode

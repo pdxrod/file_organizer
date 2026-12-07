@@ -66,6 +66,7 @@ from file_organizer.rename_family import (
     strip_trailing_counter, next_free_name, normalize_copy_counter,
 )
 from file_organizer.deepseek_client import DeepSeekClient, CATEGORIES
+from file_organizer.common_words import COMMON_ENGLISH_WORDS
 
 logger = logging.getLogger(__name__)
 
@@ -125,6 +126,8 @@ _GENERIC_STEM_PATTERNS = [
     re.compile(r"^file_[0-9a-f]{16,}$", re.I),         # file_0000…bde4
     re.compile(r"^photo(-|_)?\d*$", re.I),             # photo, photo-2
     re.compile(r"^\d{1,8}\s*\(#.*#\)$"),              # 5079 (# Edit conflict … #)
+    re.compile(r"^latest([-_ ]?\d*)?$", re.I),         # latest, latest_16
+    re.compile(r"^unnamed([-_ ]?\d*)?$", re.I),        # unnamed, unnamed_2
 ]
 
 # File types whose CONTENT can supply a better name: images via OCR,
@@ -141,6 +144,17 @@ _NAME_STOPWORDS = {
     "com", "png", "jpg", "jpeg",
 }
 
+# The ~4500 most frequent English words, lowercased — slugs skip them so
+# the words that carry meaning ('genocide', 'jessesingal') survive.
+_COMMON_LOWER = {w.lower() for w in COMMON_ENGLISH_WORDS}
+
+# Filler the 4500-word list misses: connectives, interjections and URL
+# fragments that would otherwise leak into filenames.
+_EXTRA_FILLER = {
+    "because", "really", "com", "www", "https", "http", "co", "uk",
+    "org", "net",
+}
+
 
 def _html_title(path: Path) -> str:
     """The <title> of a saved HTML page, or '' when absent."""
@@ -155,12 +169,13 @@ def _html_title(path: Path) -> str:
 
 
 def _name_from_text(text: str, max_len: int = 48) -> str:
-    """A lowercase slug from the first meaningful OCR words.
+    """A lowercase slug from the most meaningful words of OCR/extracted
+    text.
 
-    Word order is the OCR line order; the slug stops before it would
-    exceed max_len characters. Digit-only and one-letter tokens (OCR
-    noise like '17:54', 'A', '2') are dropped, and a leading stopword
-    is dropped too ('the-cat' → 'cat').
+    Word order is the text order; the slug stops before it would exceed
+    max_len characters. Digit-only and one-letter tokens (OCR noise like
+    '17:54', 'A', '2') are dropped, as are the ~4500 most common English
+    words ('because', 'really', …) and a leading stopword.
     """
     if not text:
         return ""
@@ -170,6 +185,8 @@ def _name_from_text(text: str, max_len: int = 48) -> str:
         if not t or t.isdigit() or len(t) == 1:
             continue
         if not re.search(r"[a-z]", t):
+            continue
+        if t in _COMMON_LOWER or t in _EXTRA_FILLER:
             continue
         if not words and t in _NAME_STOPWORDS:
             continue
@@ -371,6 +388,43 @@ def _year_from_text(text: str) -> Optional[str]:
             return str(y)
     return None
 
+
+_MONTH_NAME_DATE = re.compile(
+    r"\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?"
+    r"\s+(\d{1,2}),?\s+((?:19|20)\d{2})\b",
+    re.I,
+)
+_BARE_8DIGIT_DATE = re.compile(
+    r"(?<!\d)((?:19|20)\d{2})(0[1-9]|1[0-2])([0-2]\d|3[01])(?!\d)"
+)
+_MONTH_NUM = {"jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
+              "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12}
+
+
+def _date_prefix(text: str) -> str:
+    """'YYYYMMDD' from the first full date in extracted text, or ''.
+
+    Covers 2025-10-06, 20251006 and 'Oct 6, 2025'. Used to prefix a
+    renamed file whose own name carries no date, so the year pass can
+    sort it into <root>/<year>/.
+    """
+    if not isinstance(text, str):
+        return ""
+    m = _FULL_DATE.search(text)
+    if m and _valid_ymd(int(m.group(1)), int(m.group(2)), int(m.group(3))):
+        return f"{m.group(1)}{int(m.group(2)):02d}{int(m.group(3)):02d}"
+    m = _BARE_8DIGIT_DATE.search(text)
+    if m and _valid_ymd(int(m.group(1)), int(m.group(2)), int(m.group(3))):
+        return f"{m.group(1)}{m.group(2)}{m.group(3)}"
+    m = _MONTH_NAME_DATE.search(text)
+    if m:
+        y = int(m.group(3))
+        mo = _MONTH_NUM[m.group(1)[:3].lower()]
+        d = int(m.group(2))
+        if _valid_ymd(y, mo, d):
+            return f"{y}{mo:02d}{d:02d}"
+    return ""
+
 # Vision scene-classifier labels (extract.swift) that suggest a political
 # photo/video even when there is no readable text in it. Matched as
 # substrings of the lowercased label, e.g. "military_uniform 0.82".
@@ -565,9 +619,10 @@ class Router:
         ds_cfg = raw.get("deepseek") or {}
         self.ds_enabled = bool(ds_cfg.get("enabled", True))
         self.ds_media_enabled = bool(ds_cfg.get("media_enabled", False))
-        # AI naming: when OCR finds no text in a rename-by-content
-        # image, ask DeepSeek for a name from the Vision scene labels.
-        self.ai_names = bool(ds_cfg.get("name_images", False))
+        # AI naming: when a rename-by-content candidate needs a name,
+        # ask DeepSeek — images from the Vision scene labels, text files
+        # from their own text.
+        self.ai_names = bool(ds_cfg.get("ai_names", False))
         self.min_confidence = float(ds_cfg.get("min_confidence", 0.6))
         self.batch_size = int(ds_cfg.get("batch_size", 20) or 20)
         self.max_ds_calls = int(ds_cfg.get("max_calls_per_run", 50) or 0)
@@ -1753,6 +1808,24 @@ class Router:
                 # without one (ad frames, dumps) are left alone.
                 text = _html_title(p)
             slug = _name_from_text(text)
+            # Text files with AI naming enabled: DeepSeek reads the text
+            # itself and picks a much better name than first-words
+            # slugging. Images keep OCR-first behaviour (labels only
+            # rescue them when no slug emerged).
+            if (ext in TEXT_EXTS and self.ai_names
+                    and self.ds is not None and self.ds.api_key
+                    and self._ds_calls < self.max_ds_calls
+                    and len(text.split()) >= 8):
+                self._ds_calls += 1
+                try:
+                    ai_name = self.ds.name_image("", text or "")
+                except Exception as e:
+                    logger.warning(
+                        "router rename: AI naming %s failed: %s", p, e)
+                    ai_name = ""
+                ai_slug = _name_from_text(ai_name or "")
+                if len(ai_slug) >= 4 and re.search(r"[a-z]", ai_slug):
+                    slug = ai_slug
             if len(slug) < 4 or not re.search(r"[a-z]", slug):
                 # No readable text: for images with AI naming enabled,
                 # ask DeepSeek for a name from the Vision scene labels.
@@ -1785,9 +1858,15 @@ class Router:
                     continue
             # Keep a leading full date so the day isn't lost:
             # 20261121.pdf -> 20261121-<slug>.pdf (still year-sorts).
+            # A full date inside the TEXT is just as good when the name
+            # has none: 'Oct 6, 2025' -> 20251006-<slug>.
             mdate = _LEADING_8DIGIT.match(p.stem)
             if mdate:
                 slug = f"{mdate.group(1)}-{slug}"
+            else:
+                prefix = _date_prefix(text)
+                if prefix:
+                    slug = f"{prefix}-{slug}"
             new_name = slug + ext
             if new_name.lower() == p.name.lower():
                 stats["skipped"] += 1

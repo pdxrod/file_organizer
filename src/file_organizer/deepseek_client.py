@@ -272,18 +272,20 @@ class DeepSeekClient:
     # ── image naming ────────────────────────────────────────────────
 
     _NAME_SYSTEM = (
-        "You name image files for a personal photo library. You receive "
-        "scene-classifier labels (and any OCR text) for one image. Reply "
+        "You name files for a personal archive. You receive scene-"
+        "classifier labels and/or extracted text for one file. Reply "
         "with ONLY a short filename stem: 2-5 lowercase English words "
         "joined by hyphens, no spaces, no punctuation, no extension, no "
-        "numbers. Describe what the picture shows."
+        "numbers. Prefer the most distinctive words from the input — "
+        "names, places and topic keywords — over a generic summary."
     )
 
     def name_image(self, labels: str, ocr_text: str = "") -> str:
-        """Ask DeepSeek for a short filename stem from scene labels.
-        Returns '' on any failure so the caller can skip the rename."""
+        """Ask DeepSeek for a short filename stem from scene labels
+        and/or extracted text. Returns '' on any failure so the caller
+        can skip the rename."""
         labels = (labels or "").strip()[:500]
-        ocr_text = (ocr_text or "").strip()[:500]
+        ocr_text = (ocr_text or "").strip()[:2000]
         if not labels and not ocr_text:
             return ""
         parts = []

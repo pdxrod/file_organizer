@@ -46,15 +46,22 @@ COMPUTER_COMMANDS = {
     "sync": ["--REAL", "--sync-only"],
     "dedupe": ["--REAL", "--dedupe-only"],
     "cleanup": ["--REAL", "--cleanup"],
-    "git-preview": ["--git-preview"],
-    "git-init": ["--git-init"],
-    "collapse-renames": ["--collapse-renames"],
+    "git": ["--git"],                          # plan auto-git
+    "git-real": ["--REAL", "--git"],           # run auto-git for real
+    "rename": ["--rename"],                    # content names + (1) tidy
+    "rename-real": ["--REAL", "--rename"],
+    # Old spellings — still work, just not advertised:
+    "git-preview": ["--git"],
+    "git-init": ["--REAL", "--git"],
+    "collapse-renames": ["--rename"],
+    "rename-by-content": ["--rename"],
+    "rename-by-content-real": ["--REAL", "--rename"],
     "route": ["--route"],                     # plan files by name+content
     "route-real": ["--REAL", "--route"],
     "route-status": ["--route-status"],
     "route-undo": ["--REAL", "--route-undo"],
-    "rename-by-content": ["--rename-by-content"],
-    "rename-by-content-real": ["--REAL", "--rename-by-content"],
+    "misc-sweep": ["--misc-sweep"],
+    "misc-sweep-real": ["--REAL", "--misc-sweep"],
     "tidy": ["--tidy"],
     "tidy-real": ["--REAL", "--tidy"],
     "sort": ["--route"],
@@ -65,9 +72,9 @@ COMPUTER_COMMANDS = {
 
 COMPUTER_PASSTHROUGH = (
     "--REAL", "--scan-once", "--sync-only", "--dedupe-only",
-    "--git-preview", "--git-init", "--cleanup",
+    "--git", "--git-preview", "--cleanup", "--misc-sweep",
     "--route", "--route-status", "--route-undo",
-    "--rename-by-content",
+    "--rename", "--rename-by-content", "--collapse-renames",
     "--tidy",
     "-v", "--verbose", "--config", "-h", "--help",
 )
@@ -78,10 +85,10 @@ COMPUTER_LIFECYCLE = ("start", "stop", "restart", "status", "log", "clean",
 # Subcommands that exist only on the phone — explained instead of leaking
 # the CLI's 'unrecognized arguments' error.
 PHONE_ONLY_COMMANDS = frozenset({
-    "rename", "stats", "make-config", "find-cloud-drives", "dry-run",
+    "stats", "make-config", "find-cloud-drives", "dry-run",
 })
 
-ADB_MODE_FLAGS = {"pull": [], "push": ["--push"], "list": ["--list"]}
+ADB_MODE_FLAGS = {"pull": [], "push": ["--push", "--push-config"], "list": ["--list"]}
 
 
 def normalize_flag(token, known):
@@ -581,24 +588,20 @@ def usage():
         "  organize version       print the version number",
         "  organize log           follow the log file (q to stop)",
         "  organize sync          sync folders only",
-        "  organize dedupe        remove duplicate files only",
-        "  organize cleanup       remove broken/stale symlinks",
-        "  organize clean         wipe the organized folder + log, fresh scan",
-        "  organize git-preview   which folders would get 'git init'",
-        "  organize git-init      run auto-git for real",
-        "  organize collapse-renames  plan 'foo (1).png' family collapse",
-        "  organize route         PLAN where files go (by name + content)",
-        "  organize route-real    do it — actually move files into place",
-        "  organize route-status  show the plan / decisions so far",
-        "  organize route-undo    put the last moved files back",
-        "  organize rename-by-content  rename generic-named images",
-        "                              from their OCR text (plan only)",
-        "  organize rename-by-content-real  do it — actually rename them",
-        "  organize tidy           ONE command: OCR renames + year",
-        "                              subfolders + folder tidy + Music",
-        "                              mirror to Proton Drive (plan)",
-        "  organize tidy-real      do it — apply everything at once",
-        "  (sort, sort-real, sort-status, sort-undo are the same commands)",
+        "  organize dedupe        remove duplicate files",
+        "  organize cleanup       clear out broken shortcuts",
+        "  organize clean         fresh start — wipe organized/ + log",
+        "  organize git           plan: which folders would become git repos",
+        "  organize git-real      do it",
+        "  organize route         plan where new files should go",
+        "  organize route-real    move them",
+        "  organize route-undo    put the last moves back",
+        "  organize rename        plan: give files sensible names (from",
+        "                              their content) and tidy up copy names",
+        "  organize rename-real   do it",
+        "  organize tidy          plan the full tidy-up: names, year folders,",
+        "                              tidy, misc sweep, Music backup",
+        "  organize tidy-real     do it",
         "  organize setup         first-time setup (config + report)",
         "  organize config        change config.yaml section by section —",
         "                           a guided editor: Enter keeps a value, e",
@@ -607,10 +610,9 @@ def usage():
         "  organize gui           desktop app      organize web   web UI",
         "  organize pull|push|list   phone sync over USB (needs adb)",
         "",
-        "Flags: --REAL means 'actually do it' — without it, commands only",
-        "  plan. Others: scan-once, sync-only, dedupe-only, git-preview,",
-        "  git-init, cleanup, collapse-renames, route, route-status,",
-        "  route-undo, rename-by-content, tidy, config FILE, verbose",
+        "One rule to remember: any command that CHANGES things has a",
+        "twin ending in -real. Run the plain command first to see the",
+        "plan; add -real when you're happy with it.",
         "",
         "USB debugging (phone → computer over USB):",
         "  1. Phone: Settings → About phone → tap 'Build number' 7 times",

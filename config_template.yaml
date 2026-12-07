@@ -422,30 +422,21 @@ computer:
       - MAIN_DRIVE/Development
       - MAIN_DRIVE/Documents
 
-  # ── Router (smart classification by name AND content) ────────────────────
-  # The router works out where a file should go from its name and contents.
-  # target_folders below ARE your categories — add, remove or rename them
-  # as you like, and every file is sorted into one of them. The standard
-  # buckets (documents, pictures, videos, music, development, misc) are
-  # recognised by extension and content out of the box. Any other category
-  # is yours to define: give it a folder here, and optional keyword hints
-  # under 'keywords:' — a file whose name or contents contain a hint goes
-  # there (DeepSeek also picks categories from this list).
+  # ── Router: sorts files into the right folders for you ─────────────────
+  # The router reads each file's name and contents and decides where it
+  # belongs. The folders below ARE your categories — rename them, remove
+  # them, or add your own. Files it can't place go to the misc folder.
   #
-  # Example — a user who wants politics and AI/ML buckets adds two lines
-  # to target_folders and may sharpen them with keywords (a keyword is
-  # one word or a short phrase, matched in names and extracted text):
+  # Add a category and it works from names and text alone; give it
+  # keyword hints and it gets sharper:
   #   target_folders:
   #     political: "MAIN_DRIVE/pol"
-  #     ml_development: "MAIN_DRIVE/Development/ml"
   #   keywords:
-  #     political:
-  #       - "gaza"
-  #       - "election"
+  #     political: ["gaza", "election"]
   #
-  # Plan first with './organize route' (dry-run, moves nothing), then apply
-  # with './organize route-real'. route-status shows decisions so far and
-  # route-undo puts the most recent moves back. OFF by default for safety.
+  # Try it safely first: './organize route' shows the plan, './organize
+  # route-real' applies it, './organize route-undo' puts moves back.
+  # OFF by default — set enabled: true to switch it on.
   router:
     enabled: false
     # 'move' or 'copy'. move is the normal choice.
@@ -461,11 +452,10 @@ computer:
       - "MAIN_DRIVE/Desktop"
     # Classify new watch-folder files on every production cycle.
     watch_on_cycles: true
-    # Folders './organize rename-by-content' sweeps for files with
-    # auto-generated names (4665.jpg, IMG-…, Screenshot_…, DSC…). The
-    # content becomes the new name (images are OCR'd; text/PDF/office
-    # files are read directly). Empty means the pictures and documents
-    # targets (plus political when configured).
+    # Folders './organize rename' looks at for machine-made names
+    # (4665.jpg, IMG-…, Screenshot_…, DSC…, latest_16.txt): the content
+    # becomes the name. Empty = the pictures and documents targets (plus
+    # political when configured).
     rename_folders: []
     # Folders './organize tidy' moves dated files in (top level plus one
     # level of non-year subfolders) into <folder>/<year>/ subfolders.
@@ -473,14 +463,12 @@ computer:
     # political when configured).
     year_folders: []
     # "Misc folders": parking spots for loose files that would otherwise
-    # clutter a category root. './organize misc-sweep' (and the tidy
-    # command) moves loose files from the category roots into the first
-    # matching misc folder. Kinds are matched by extension: code,
-    # documents, images, videos, music, archives, data (files with no
-    # extension); 'patterns' are extra filename globs. An entry with
-    # neither kinds nor patterns is the catch-all — the router sends
-    # unclassifiable files there, but the sweep never moves files INTO
-    # it. Example:
+    # clutter a category folder. './organize tidy' sweeps matching files
+    # into them. Kinds are matched by extension: code, documents, images,
+    # videos, music, archives, data (files with no extension); 'patterns'
+    # are extra filename globs. An entry with neither kinds nor patterns
+    # is the catch-all — the router sends unplaceable files there, but
+    # the sweep never moves files INTO it. Example:
     #   misc_folders:
     #   - folder: "MAIN_DRIVE/misc"
     #   - folder: "MAIN_DRIVE/dev/misc"
@@ -521,11 +509,12 @@ computer:
     deepseek:
       enabled: true
       media_enabled: true
-      # When OCR finds no text in a rename-by-content image, ask
-      # DeepSeek for a filename from the on-device Vision scene labels
-      # (e.g. "crowd 0.82; flag 0.31"). Uses the same API key and the
-      # max_calls_per_run budget as classification.
-      name_images: false
+      # When a rename-by-content candidate needs a name, ask DeepSeek:
+      # images are named from the on-device Vision scene labels (e.g.
+      # "crowd 0.82; flag 0.31"), text files from their own text. Uses
+      # the same API key and the max_calls_per_run budget as
+      # classification.
+      ai_names: false
       # Path to a text file holding your API key (or set DEEPSEEK_API_KEY
       # in the environment). Never put the key itself in this file.
       api_key_path: ""

@@ -75,15 +75,22 @@ COMPUTER_COMMANDS = {
     "sync": ["--REAL", "--sync-only"],
     "dedupe": ["--REAL", "--dedupe-only"],
     "cleanup": ["--REAL", "--cleanup"],
-    "git-preview": ["--git-preview"],
-    "git-init": ["--git-init"],
-    "collapse-renames": ["--collapse-renames"],
+    "git": ["--git"],                          # plan auto-git
+    "git-real": ["--REAL", "--git"],           # run auto-git for real
+    "rename": ["--rename"],                    # content names + (1) tidy
+    "rename-real": ["--REAL", "--rename"],
+    # Old spellings — still work, just not advertised:
+    "git-preview": ["--git"],
+    "git-init": ["--REAL", "--git"],
+    "collapse-renames": ["--rename"],
+    "rename-by-content": ["--rename"],
+    "rename-by-content-real": ["--REAL", "--rename"],
     "route": ["--route"],                     # plan files by name+content
     "route-real": ["--REAL", "--route"],      # …and actually move them
     "route-status": ["--route-status"],
     "route-undo": ["--REAL", "--route-undo"], # put the last moves back
-    "rename-by-content": ["--rename-by-content"],       # plan OCR renames
-    "rename-by-content-real": ["--REAL", "--rename-by-content"],  # apply
+    "misc-sweep": ["--misc-sweep"],              # plan loose-file sweep
+    "misc-sweep-real": ["--REAL", "--misc-sweep"],
     "tidy": ["--tidy"],                              # everything in one
     "tidy-real": ["--REAL", "--tidy"],              # …and actually apply
     "sort": ["--route"],                      # plain-word alias of route
@@ -95,9 +102,9 @@ COMPUTER_COMMANDS = {
 # Computer flags that pass straight through to the file_organizer CLI.
 COMPUTER_PASSTHROUGH = (
     "--REAL", "--scan-once", "--sync-only", "--dedupe-only",
-    "--git-preview", "--git-init", "--cleanup",
+    "--git", "--git-preview", "--cleanup", "--misc-sweep",
     "--route", "--route-status", "--route-undo",
-    "--rename-by-content",
+    "--rename", "--rename-by-content", "--collapse-renames",
     "--tidy",
     "-v", "--verbose", "--config", "-h", "--help",
 )
@@ -152,7 +159,7 @@ PHONE_PASSTHROUGH = (
 )
 
 # organize ADB subcommand → phone_pull.sh flag (pull is its default mode).
-ADB_MODE_FLAGS = {"pull": [], "push": ["--push"], "list": ["--list"]}
+ADB_MODE_FLAGS = {"pull": [], "push": ["--push", "--push-config"], "list": ["--list"]}
 
 
 def normalize_flag(token, known):
@@ -195,14 +202,12 @@ def map_command(platform, argv):
         # 'organize test' — the guided end-to-end test runner (both
         # platforms). The old dry-run scan is now 'organize sanity'.
         return [key], "test"
-    if key.lstrip("-").lower() == "full":
-        # 'organize full' — the guided EVERYTHING run: computer only.
-        # It hands over to the phone when one is plugged in, then runs
-        # auto + route-real + tidy-real. On a phone it must explain
-        # itself instead of leaking an 'unrecognized arguments' error.
-        if platform == "computer":
-            return ["full"], "full"
-        return rest, "computer-only-full"
+    if key.lstrip("-").lower() in ("full", "full-real"):
+        # 'organize full' — the run that does everything. On the
+        # computer it drives the whole pipeline; on the phone it runs
+        # the phone's half (rename held files + copy ready files to the
+        # staging folder) and sends the user back to the computer.
+        return [key], "full"
     if platform == "computer" and key.lstrip("-").lower() in PHONE_ONLY_COMMANDS:
         # A phone-only subcommand on a computer (rename, stats,
         # make-config, …) must be explained in main(), never passed to
@@ -786,8 +791,9 @@ def computer_full(log):
     print("=" * 64)
     print()
     print("One command, the whole pipeline:")
-    print("  1. PHONE handoff — when a phone is plugged in, you rename")
-    print("     and scan on the phone first.")
+    print("  1. PHONE handoff — when a phone is plugged in, you run")
+    print("     './organize full' there; it renames held files and")
+    print("     copies the ready ones into the staging folder.")
     print("  2. './organize auto'        — pull phone files, analyze")
     print("     contents, build the organized soft-link tree, sync drives,")
     print("     auto-git, deduplicate.")
@@ -814,18 +820,27 @@ def computer_full(log):
         if _phone_ready():
             log("")
             log("Phone detected over USB.")
+            # The computer's config.yaml is the ONE config file — send
+            # its phone settings across before the user touches the
+            # phone, so the phone never has to be configured by hand.
+            try:
+                subprocess.run(
+                    ["bash", str(SRC / "phone_pull.sh"), "--push-config",
+                     "--quiet"],
+                    capture_output=True, text=True, timeout=120,
+                )
+            except (OSError, subprocess.SubprocessError):
+                pass
             _full_pause(
                 "PHONE TIME.\n"
                 "\n"
                 "  On the phone, open Termux, cd to the file_organizer\n"
                 "  folder, and run:\n"
                 "\n"
-                "    ./organize rename    ← rename held files one by one\n"
-                "                          (Screenshot…, IMG…; d deletes,\n"
-                "                          x stops the walk)\n"
-                "    ./organize scan      ← copies the ready files into\n"
-                "                          the staging folder the computer\n"
-                "                          will pull\n"
+                "    ./organize full      ← the phone's half: rename held\n"
+                "                            files one by one, copy the\n"
+                "                            ready files into the staging\n"
+                "                            folder, then send you back here\n"
                 "\n"
                 "  Then come back to this computer — leave the phone\n"
                 "  plugged in (USB debugging ON) — and press Enter here."
@@ -883,6 +898,65 @@ def computer_full(log):
     print("  - './organize auto'   one cycle: pull + organize + sync + dedupe")
     print("  - './organize start'  run it in the background on a schedule")
     print("  - './organize full'   this guided everything run, phone included")
+    return 0
+
+
+def phone_full(log):
+    """'organize full' on the phone — the phone's half of the guided
+    everything run.
+
+    Renames the held files one by one (d deletes, x stops), copies the
+    ready files into the staging folder for the computer to collect,
+    then sends the user back to the computer — mirroring the guided
+    end-to-end test's two-device flow.
+    """
+    _insert_src_path()
+    from file_organizer import phone_sync
+
+    print()
+    print("=" * 64)
+    print("  organize full — the guided everything run (phone side)")
+    print("=" * 64)
+    print()
+
+    cfg_path = Path(__file__).resolve().parent / "phone_sync_config.yaml"
+    if not cfg_path.exists():
+        print(f"\nERROR: {cfg_path} not found.")
+        print("Run './organize make-config' on this phone first, then")
+        print("'./organize full' again.")
+        return 1
+    sync = phone_sync.PhoneSync(str(cfg_path))
+
+    _full_pause(
+        "Ready to rename the files the phone is holding?\n"
+        "\n"
+        "  Each file appears one by one:\n"
+        "  - type a name and press Enter to rename it\n"
+        "  - press Enter to keep it as it is\n"
+        "  - d deletes it, x stops the walk\n"
+        "\n"
+        "Files you rename are copied. App-named files (Screenshot…,\n"
+        "IMG…) you leave as they are stay on the phone."
+    )
+    phone_sync.rename_held_interactive(sync)
+
+    _full_pause(
+        "Next: the ready files are copied into the staging folder on\n"
+        "the phone for the computer to collect."
+    )
+    stats = sync.run_once(dry_run=False)
+    print()
+    print(f"Scan results: copied {stats.get('copied', 0)}, "
+          f"held {stats.get('held', 0)}, "
+          f"skipped {stats.get('skipped', 0)}, "
+          f"errors {stats.get('errors', 0)}")
+    _full_pause(
+        "TIME TO RETURN TO THE COMPUTER.\n"
+        "\n"
+        "Phone side done. The staged files are ready for the computer\n"
+        "to collect. Keep the phone plugged in (USB debugging ON) and\n"
+        "press Enter THERE to continue."
+    )
     return 0
 
 
@@ -1046,49 +1120,51 @@ def usage(platform):
     if platform == "computer":
         lines += [
             "All commands for THIS device (computer):",
-            "  ./organize auto          ★ production scan — just works",
-            "  ./organize full          ★ EVERYTHING: phone handoff, then",
-            "                           auto + route-real + tidy-real",
+            "  ./organize auto          ★ the everyday run — sorts files,",
+            "                             builds organized/ links, syncs, git,",
+            "                             dedup, phone pull",
+            "  ./organize full          ★ EVERYTHING that's switched ON in",
+            "                             config.yaml — sort, organized/ links,",
+            "                             sync, auto-git, dedup, routing,",
+            "                             naming + tidy, misc sweep — and it",
+            "                             prompts you for the phone handoff",
+            "                             when a phone is plugged in",
             "  ./organize test          ★ guided end-to-end test (with the phone)",
-            "  ./organize sanity        dry-run scan — safe, changes nothing",
-            "  ./organize test-real     one production scan (alias: scan)",
-            "  ./organize start         run in the background, repeatedly",
-            "  ./organize stop          stop the background program",
-            "  ./organize restart       stop, wait, start again",
+            "  ./organize sanity        a safe dry run — shows what WOULD",
+            "                             happen, changes nothing",
+            "  ./organize scan          one production run",
+            "  ./organize start         keep running in the background",
+            "  ./organize stop          stop it",
             "  ./organize status        is it running?",
             "  ./organize version       print the version number",
-            "  ./organize log           follow the log file (q to stop)",
+            "  ./organize log           follow the log (q to stop)",
             "  ./organize sync          sync folders only",
-            "  ./organize dedupe        remove duplicate files only",
-            "  ./organize cleanup       remove broken/stale symlinks",
-            "  ./organize clean         wipe the organized folder + log, fresh scan",
-            "  ./organize git-preview   which folders would get 'git init'",
-            "  ./organize git-init      run auto-git for real",
-            "  ./organize collapse-renames  plan 'foo (1).png' family collapse",
-            "  ./organize route         PLAN where files go (by name + content)",
-            "  ./organize route-real    do it — actually move files into place",
-            "  ./organize route-status  show the plan / decisions so far",
-            "  ./organize route-undo    put the last moved files back",
-            "  ./organize rename-by-content  rename generic-named images",
-            "                              from their OCR text (plan only)",
-            "  ./organize rename-by-content-real  do it — actually rename them",
-            "  ./organize tidy           ONE command: OCR renames + year",
-            "                              subfolders + folder tidy + Music",
-            "                              mirror to Proton Drive (plan)",
-            "  ./organize tidy-real      do it — apply everything at once",
-            "  (sort, sort-real, sort-status, sort-undo are the same commands)",
-            "  ./organize setup         first-time setup (config + report)",
-            "  ./organize config        change config.yaml section by section —",
-            "                           a guided editor: Enter keeps a value, e",
-            "                           edits (a drive's name AND folder), x",
-            "                           quits without saving, s saves and quits",
-            "  ./organize gui           desktop app      ./organize web   web UI",
-            "  ./organize pull|push|list   phone sync over USB (needs adb)",
+            "  ./organize dedupe        remove duplicate files",
+            "  ./organize cleanup       clear out broken shortcuts",
+            "  ./organize clean         fresh start — wipe organized/ + log",
+            "  ./organize git           plan: which folders would become",
+            "                             git repos",
+            "  ./organize git-real      do it",
+            "  ./organize route         plan where new files should go",
+            "  ./organize route-real    move them",
+            "  ./organize route-undo    put the last moves back",
+            "  ./organize rename        plan: give files sensible names",
+            "                             (from their content) and tidy up",
+            "                             'photo (1).png' copies",
+            "  ./organize rename-real   do it",
+            "  ./organize tidy          plan the full tidy-up: names, year",
+            "                             folders, tidy, misc sweep, Music",
+            "                             backup",
+            "  ./organize tidy-real     do it",
+            "  ./organize setup         first-time setup",
+            "  ./organize config        change your settings, step by step",
+            "  ./organize gui           desktop app",
+            "  ./organize web           in your browser",
+            "  ./organize pull|push|list  phone sync over USB (needs adb)",
             "",
-            "Flags: --REAL means 'actually do it' — without it, commands only",
-            "  plan. Others: scan-once, sync-only, dedupe-only, git-preview,",
-            "  git-init, cleanup, collapse-renames, route, route-status,",
-            "  route-undo, rename-by-content, tidy, config FILE, verbose",
+            "One rule to remember: any command that CHANGES things has a",
+            "twin ending in -real. Run the plain command first to see the",
+            "plan; add -real when you're happy with it.",
             "",
             "USB debugging (phone → computer over USB):",
             "  1. Phone: Settings → About phone → tap 'Build number' 7 times",
@@ -1099,6 +1175,7 @@ def usage(platform):
             "  4. './organize list' must show 'device', not 'unauthorized'.",
             "",
             "On a phone (run these instead):",
+            "  ./organize full    ★ the phone's half of the everything run",
             "  ./organize auto    ★ production scan — just works",
             "  ./organize test    ★ guided end-to-end test     ./organize sanity   dry-run scan",
             "  ./organize start   run in the background    ./organize stop",
@@ -1345,7 +1422,7 @@ def main(argv=None):
         )
         return run_phone_test() if platform == "phone" else run_computer_test()
     if handled == "full":
-        return computer_full(log)
+        return computer_full(log) if platform == "computer" else phone_full(log)
     if handled == "start":
         (computer_start if platform == "computer" else phone_start)(log)
         return 0
