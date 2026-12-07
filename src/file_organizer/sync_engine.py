@@ -546,7 +546,8 @@ class SyncEngine:
         except KeyboardInterrupt:
             raise
         except FileNotFoundError:
-            logger.error("rsync not found — please install rsync")
+            logger.error("The sync tool 'rsync' is missing — install it "
+                         "to sync folders")
 
         if ok:
             self._forget_failure(key)

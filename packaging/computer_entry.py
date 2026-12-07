@@ -219,12 +219,12 @@ def kill_pid(pid, log):
             if os.name == "nt":
                 subprocess.run(["taskkill", "/pid", str(pid), "/f"],
                                capture_output=True, text=True)
-                log(f"  Force-killed PID {pid}")
+                log("  Stopped it.")
             else:
                 os.kill(pid, signal.SIGKILL)
-                log(f"  Force-killed PID {pid}")
+                log("  Had to force-stop it.")
         except OSError:
-            log(f"  Stopped PID {pid}")
+            log("  Stopped.")
         return True
     except ProcessLookupError:
         return False
@@ -255,7 +255,7 @@ def computer_start(log):
     from file_organizer.single_instance import read_holder
     holder = read_holder(pid_file)
     if holder:
-        log(f"File organizer is already running (PID {holder}) —")
+        log("organize is already running —")
         log("'organize stop' stops it. Only one may run at a time.")
         raise SystemExit(0)
     proc = subprocess.Popen(
@@ -267,10 +267,10 @@ def computer_start(log):
     Path(pid_file).write_text(str(proc.pid))
     time.sleep(1.5)
     if proc.poll() is None:
-        log(f"File organizer started in PRODUCTION MODE (PID {proc.pid})")
+        log("Started — organize is now working in the background.")
         log(f"Log file: {log_file}")
     else:
-        log("ERROR: File organizer failed to start!")
+        log("ERROR: organize couldn't start.")
         log(f"Check the log file for details: {log_file}")
         Path(pid_file).unlink(missing_ok=True)
         raise SystemExit(1)
@@ -287,7 +287,7 @@ def computer_stop(log):
         if pid and kill_pid(pid, log):
             stopped += 1
         elif pid is None:
-            log("Stale PID file — removing")
+            log("Cleared an old status file.")
         Path(pid_file).unlink(missing_ok=True)
 
     me = os.getpid()
@@ -306,7 +306,7 @@ def computer_stop(log):
         ):
             try:
                 os.kill(pid, signal.SIGKILL)
-                log(f"  Killed stuck rsync (PID {pid})")
+                log("  Cleared a stuck sync.")
                 stopped += 1
             except OSError:
                 pass
@@ -322,21 +322,21 @@ def computer_status(log):
         try:
             pid = int(Path(pid_file).read_text().strip())
             os.kill(pid, 0)
-            log(f"Background program is running (PID {pid})")
+            log("The background program is running.")
             log(f"  Log file: {log_file}")
             running = True
         except (OSError, ValueError):
-            log("PID file exists but the process is not running (stale)")
+            log("An old status file was left over — cleaned it up.")
             Path(pid_file).unlink(missing_ok=True)
 
     me = os.getpid()
     for pid, cmd in ps_snapshot():
         if pid != me and _is_daemon_cmd(cmd):
-            log(f"Process running (PID {pid}): {cmd[:80]}")
+            log("The background program is running.")
             running = True
 
     if not running:
-        log("File Organizer is not running")
+        log("organize is not running.")
 
 
 def _stdin_ready():

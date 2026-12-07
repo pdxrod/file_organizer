@@ -399,9 +399,9 @@ def kill_pid(pid, log):
         try:
             os.kill(pid, 0)
             os.kill(pid, signal.SIGKILL)
-            log(f"  Force-killed PID {pid}")
+            log("  Had to force-stop it.")
         except OSError:
-            log(f"  Stopped PID {pid}")
+            log("  Stopped.")
         return True
     except ProcessLookupError:
         return False
@@ -412,7 +412,7 @@ def kill_pid(pid, log):
 def _windows_kill(pid, log):
     subprocess.run(["taskkill", "/pid", str(pid), "/f"],
                    capture_output=True, text=True)
-    log(f"  taskkill sent for PID {pid}")
+    log("  Stopped it.")
     return True
 
 
@@ -439,7 +439,7 @@ def computer_start(log):
     from file_organizer.single_instance import read_holder
     holder = read_holder(pid_file)
     if holder:
-        log(f"File organizer is already running (PID {holder}) —")
+        log("organize is already running —")
         log("'./organize stop' stops it. Only one may run at a time.")
         raise SystemExit(0)
     proc = subprocess.Popen(
@@ -452,10 +452,10 @@ def computer_start(log):
     Path(pid_file).write_text(str(proc.pid))
     time.sleep(1.5)
     if proc.poll() is None:
-        log(f"File organizer started in PRODUCTION MODE (PID {proc.pid})")
+        log("Started — organize is now working in the background.")
         log(f"Log file: {log_file}")
     else:
-        log("ERROR: File organizer failed to start!")
+        log("ERROR: organize couldn't start.")
         log(f"Check the log file for details: {log_file}")
         Path(pid_file).unlink(missing_ok=True)
         raise SystemExit(1)
@@ -472,7 +472,7 @@ def computer_stop(log):
         if pid and kill_pid(pid, log):
             stopped += 1
         elif pid is None:
-            log("Stale PID file — removing")
+            log("Cleared an old status file.")
         Path(pid_file).unlink(missing_ok=True)
 
     me = os.getpid()
@@ -490,13 +490,13 @@ def computer_stop(log):
         ):
             try:
                 os.kill(pid, signal.SIGKILL)
-                log(f"  Killed stuck rsync (PID {pid})")
+                log("  Cleared a stuck sync.")
                 stopped += 1
             except OSError:
                 pass
 
     if stopped == 0:
-        log("No File Organizer processes found")
+        log("Nothing to stop — organize isn't running.")
 
 
 def computer_status(log):
@@ -506,21 +506,21 @@ def computer_status(log):
         try:
             pid = int(Path(pid_file).read_text().strip())
             os.kill(pid, 0)
-            log(f"Background program is running (PID {pid})")
+            log("The background program is running.")
             log(f"  Log file: {log_file}")
             running = True
         except (OSError, ValueError):
-            log("PID file exists but the process is not running (stale)")
+            log("An old status file was left over — cleaned it up.")
             Path(pid_file).unlink(missing_ok=True)
 
     me = os.getpid()
     for pid, cmd in ps_snapshot():
         if pid != me and "file_organizer" in cmd and "organize" not in cmd:
-            log(f"Process running (PID {pid}): {cmd[:80]}")
+            log("The background program is running.")
             running = True
 
     if not running:
-        log("File Organizer is not running")
+        log("organize is not running.")
     return running
 
 
@@ -852,7 +852,7 @@ def computer_full(log):
       4. './organize tidy-real'  — OCR-rename generic-named images,
          year subfolders, folder tidy, Music mirror to Proton Drive.
 
-    A running background daemon is stopped for the run (same rule as
+    A running background program is stopped for the run (same rule as
     './organize test') and started again afterwards.
     """
     cfg_path = computer_config_path()
@@ -883,7 +883,7 @@ def computer_full(log):
     print("skipped, so rerunning is safe.")
     _full_pause("Ready to start? The steps above run one after another.")
 
-    # The background daemon must not run alongside this guided run.
+    # The background program must not run alongside this guided run.
     daemon_was_running = computer_status(log)
     if daemon_was_running:
         log("")

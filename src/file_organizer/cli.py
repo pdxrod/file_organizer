@@ -122,9 +122,9 @@ def run_full_cycle(config: Config, dry_run: bool = False):
     dedup = DedupEngine(config)
 
     if dry_run:
-        logger.info("=== DRY RUN MODE — no real files will be modified ===")
+        logger.info("=== PLAN ONLY — nothing will be changed ===")
     else:
-        logger.info("=== PRODUCTION MODE — changes will be applied ===")
+        logger.info("=== LIVE RUN — changes will be applied ===")
 
     # 1. Auto phone pull — FIRST, before anything else: if a phone is
     # connected, its handoff files land on this computer before the scan
@@ -420,7 +420,7 @@ def main(argv=None):
                         action="store_true",
                         help="Show which folders would get git init — "
                              "'organize git-real' actually runs it")
-    parser.add_argument("--cleanup", action="store_true", help="Remove broken and stale symlinks from the organized folder")
+    parser.add_argument("--cleanup", action="store_true", help="Clear broken shortcuts out of the organized folder")
     parser.add_argument("--rename", "--rename-by-content", "--collapse-renames",
                         dest="rename", action="store_true",
                         help="Plan content-based renames and '(1)'/copy-name "
@@ -836,12 +836,12 @@ def main(argv=None):
             except OSError:
                 # Broken symlink
                 link_path.unlink(missing_ok=True)
-                logger.info("Removed broken symlink: %s", link_path)
+                logger.info("Removed broken shortcut: %s", link_path)
                 removed += 1
                 continue
             if not target.exists():
                 link_path.unlink(missing_ok=True)
-                logger.info("Removed stale symlink (target gone): %s -> %s", link_path, target)
+                logger.info("Removed shortcut (its target is gone): %s -> %s", link_path, target)
                 removed += 1
         # Remove empty directories
         for dirpath in sorted(output_base.rglob("*"), key=lambda p: -len(str(p))):
@@ -851,7 +851,7 @@ def main(argv=None):
                     logger.info("Removed empty directory: %s", dirpath)
                 except OSError:
                     pass
-        logger.info("Cleanup complete: removed %d symlinks.", removed)
+        logger.info("Cleanup done: removed %d broken shortcuts.", removed)
         return
 
     if args.git:
@@ -904,14 +904,15 @@ def main(argv=None):
         if lock is None:
             holder = read_holder(pid_path)
             msg = (
-                f"file_organizer is already running (PID {holder or '?'}) — "
+                "organize is already running — "
                 "'./organize stop' stops it. Only one organizer may run "
                 "at a time."
             )
             print(msg)
             logger.warning(msg)
             return
-        logger.info("Entering daemon mode (Ctrl+C to stop, or './organize stop')")
+        logger.info("Now working in the background "
+                    "(Ctrl+C to stop, or './organize stop')")
         interval = config.raw_config.get("scan_interval", 3600)
         backoff_factor = int(config.raw_config.get("idle_backoff_factor", 2) or 2)
         backoff_max = int(
