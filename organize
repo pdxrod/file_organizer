@@ -964,8 +964,8 @@ def phone_full(log):
     phone_sync.rename_held_interactive(sync)
 
     _full_pause(
-        "Next: the ready files are copied into the staging folder on\n"
-        "the phone for the computer to collect."
+        "Next: the files are made available on the phone for the\n"
+        "computer to collect."
     )
     stats = sync.run_once(dry_run=False)
     print()
