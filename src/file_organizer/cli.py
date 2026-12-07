@@ -50,6 +50,23 @@ def run_auto_phone_pull(config: Config) -> bool:
     if not auto_pull_enabled(config):
         return False
     logger.info("Auto phone pull: checking for a connected phone...")
+    done = {"flag": False}
+    if sys.stdout.isatty():
+        import threading
+
+        def _spin():
+            frames = ("|", "/", "-", "\\")
+            i = 0
+            while not done["flag"]:
+                sys.stdout.write("\r  " + frames[i % 4]
+                                 + "  pulling from the phone…")
+                sys.stdout.flush()
+                i += 1
+                time.sleep(0.15)
+            sys.stdout.write("\r  done\n")
+            sys.stdout.flush()
+
+        threading.Thread(target=_spin, daemon=True).start()
     try:
         from file_organizer.phone_pull import Puller
         ok = Puller(config.raw_config, quiet=True).pull_all()
@@ -62,6 +79,8 @@ def run_auto_phone_pull(config: Config) -> bool:
     except Exception as exc:  # noqa: BLE001 — never break the cycle
         logger.warning("Auto phone pull failed: %s", exc)
         return False
+    finally:
+        done["flag"] = True
 
 
 def compute_idle_sleep(base: int, factor: int, max_multiplier: int, streak: int) -> int:
