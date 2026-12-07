@@ -740,7 +740,7 @@ class TailLogQuitTests(unittest.TestCase):
              mock.patch("time.sleep"), \
              mock.patch("sys.stdout", io.StringIO()):
             organize.tail_log(self.path, self._log)  # returns, not loops
-        self.assertTrue(any("type q" in m for m in self.lines))
+        self.assertTrue(any("press q" in m for m in self.lines))
 
     def test_uppercase_q_also_stops(self):
         with mock.patch.object(sys.stdin, "isatty", return_value=True), \
@@ -849,19 +849,20 @@ class ComputerFullTests(unittest.TestCase):
             self.assertFalse(organize._phone_ready())
 
     def test_x_cancels_before_anything_runs(self):
-        with mock.patch("builtins.input", return_value="x"), \
+        with mock.patch.object(organize, "_read_key", return_value="x"), \
              mock.patch("sys.stdout", io.StringIO()):
             with self.assertRaises(SystemExit) as ctx:
                 organize._full_pause("Ready?")
         self.assertEqual(ctx.exception.code, 0)
 
     def test_enter_continues(self):
-        with mock.patch("builtins.input", return_value=""), \
+        with mock.patch.object(organize, "_read_key", return_value="\n"), \
              mock.patch("sys.stdout", io.StringIO()):
             organize._full_pause("Ready?")  # no exception
 
     def test_ctrl_c_cancels_with_130(self):
-        with mock.patch("builtins.input", side_effect=KeyboardInterrupt), \
+        with mock.patch.object(organize, "_read_key",
+                               side_effect=KeyboardInterrupt), \
              mock.patch("sys.stdout", io.StringIO()):
             with self.assertRaises(SystemExit) as ctx:
                 organize._full_pause("Ready?")
@@ -869,7 +870,7 @@ class ComputerFullTests(unittest.TestCase):
 
     def test_eof_continues(self):
         out = io.StringIO()
-        with mock.patch("builtins.input", side_effect=EOFError), \
+        with mock.patch.object(organize, "_read_key", return_value=""), \
              mock.patch("sys.stdout", out):
             organize._full_pause("Ready?")  # no exception
         self.assertIn("continuing", out.getvalue())

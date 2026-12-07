@@ -353,6 +353,41 @@ def _stdin_ready():
             return False
 
 
+def _read_key() -> str:
+    """Read ONE key immediately — no Enter needed.
+
+    Returns the character pressed, '' on EOF, or the first character of
+    the stream when the terminal can't be put in raw mode (pipes,
+    Windows fallback). Never raises.
+    """
+    fileno = getattr(sys.stdin, "fileno", None)
+    if fileno is not None:
+        try:
+            if os.name == "nt":
+                import msvcrt
+                ch = msvcrt.getch()
+                try:
+                    return ch.decode("utf-8", "replace")
+                except (AttributeError, UnicodeDecodeError):
+                    return str(ch)
+            import termios
+            import tty
+            fd = fileno()
+            old = termios.tcgetattr(fd)
+            try:
+                tty.setraw(fd)
+                return sys.stdin.read(1)
+            finally:
+                termios.tcsetattr(fd, termios.TCSADRAIN, old)
+        except Exception:  # noqa: BLE001 — termios.error, mock stdins, …
+            pass
+    try:
+        ch = sys.stdin.read(1)
+        return ch if ch is not None else ""
+    except (EOFError, OSError, AttributeError):
+        return ""
+
+
 def tail_log(path, log):
     """Print the last few lines of a log then follow it (q to stop).
 
@@ -376,10 +411,10 @@ def tail_log(path, log):
             pos = f.tell()
         if interactive:
             log("")
-            log("Following the log — type q and press Enter to stop.")
+            log("Following the log — press q to stop.")
         while True:
             if interactive and _stdin_ready():
-                if sys.stdin.read(1) in ("q", "Q"):
+                if _read_key() in ("q", "Q"):
                     break
             with open(p, "r", errors="replace") as f:
                 f.seek(0, 2)
