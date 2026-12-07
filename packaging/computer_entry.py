@@ -411,11 +411,11 @@ def tail_log(path, log):
             pos = f.tell()
         if interactive:
             log("")
-            log("Following the log — press q to stop.")
+            log("Following the log — press any key to stop.")
         while True:
             if interactive and _stdin_ready():
-                if _read_key() in ("q", "Q"):
-                    break
+                _read_key()
+                break
             with open(p, "r", errors="replace") as f:
                 f.seek(0, 2)
                 size = f.tell()
