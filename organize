@@ -452,7 +452,7 @@ def computer_start(log):
     Path(pid_file).write_text(str(proc.pid))
     time.sleep(1.5)
     if proc.poll() is None:
-        log("Started — organize is now working in the background.")
+        log("File organizer started.")
         log(f"Log file: {log_file}")
     else:
         log("ERROR: organize couldn't start.")

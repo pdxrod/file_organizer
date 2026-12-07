@@ -251,12 +251,12 @@ class OrganizerGUI:
         self._run_command(["--scan-once"])
 
     def _full_cycle(self):
-        if not messagebox.askyesno("Confirm", "Run FULL CYCLE in production mode? This modifies real files."):
+        if not messagebox.askyesno("Confirm", "Run FULL CYCLE? This changes your real files."):
             return
         self._run_command(["--REAL", "--scan-once"])
 
     def _sync_only(self):
-        if not messagebox.askyesno("Confirm", "Run SYNC ONLY in production mode?"):
+        if not messagebox.askyesno("Confirm", "Run SYNC ONLY? This changes your real files."):
             return
         self._run_command(["--REAL", "--sync-only"])
 
@@ -286,17 +286,17 @@ class OrganizerGUI:
             os.kill(pid, signal.SIGTERM)
         except OSError:
             return False
-        self._log(f"Sent SIGTERM to PID {pid}")
+        self._log("Asked it to stop.")
         deadline = time.time() + 5
         while time.time() < deadline:
             if not pid_alive(pid):
-                self._log(f"PID {pid} stopped.")
+                self._log("Stopped.")
                 killed.append(pid)
                 return True
             time.sleep(0.25)
         try:
             os.kill(pid, signal.SIGKILL)
-            self._log(f"Force-killed PID {pid}")
+            self._log("Had to force-stop it.")
         except OSError:
             pass
         killed.append(pid)
@@ -305,14 +305,12 @@ class OrganizerGUI:
     def _start_daemon(self):
         holder = self._daemon_pid()
         if holder:
-            self._log(
-                f"A file_organizer daemon is already running (PID {holder})."
-            )
+            self._log("organize is already running.")
             self._log("Only one organizer may run at a time — Stop it "
                       "here (or './organize stop') before starting another.")
-            self.status_var.set(f"Already running (PID {holder}).")
+            self.status_var.set("Already running.")
             return
-        if not messagebox.askyesno("Confirm", "Start daemon in PRODUCTION mode? Runs continuously."):
+        if not messagebox.askyesno("Confirm", "Start the background program? It runs continuously."):
             return
         self._run_command(["--REAL"])
 
