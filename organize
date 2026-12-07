@@ -206,7 +206,7 @@ def map_command(platform, argv):
         # 'organize full' — the run that does everything. On the
         # computer it drives the whole pipeline; on the phone it runs
         # the phone's half (rename held files + copy ready files to the
-        # staging folder) and sends the user back to the computer.
+        # handoff folder) and sends the user back to the computer.
         return [key], "full"
     if platform == "computer" and key.lstrip("-").lower() in PHONE_ONLY_COMMANDS:
         # A phone-only subcommand on a computer (rename, stats,
@@ -632,7 +632,8 @@ def phone_setup(log):
     log("Next steps:")
     log("  1. Change any setting: ./organize config (guided).")
     log(f"     - Or edit {cfg_path} (nano on Termux).")
-    log("     - On Android: target_directory = /storage/emulated/0/file_organizer_staging")
+    log("     - On Android: target_directory = /storage/emulated/0/file_organizer_staging\n"
+        "                  (that's the handoff folder the computer collects from)")
     log("     - Never use TAB characters in YAML — spaces only.")
     log("  2. Dry-run test:   ./organize test")
     log("  3. Production scan: ./organize scan")
@@ -834,7 +835,7 @@ def computer_full(log):
     print("One command, the whole pipeline:")
     print("  1. PHONE handoff — when a phone is plugged in, you run")
     print("     './organize full' there; it renames held files and")
-    print("     copies the ready ones into the staging folder.")
+    print("     copies the ready ones into the phone's handoff folder.")
     print("  2. './organize auto'        — pull phone files, analyze")
     print("     contents, build the organized soft-link tree, sync drives,")
     print("     auto-git, deduplicate.")
@@ -903,7 +904,7 @@ def computer_full(log):
                 "\n"
                 "    ./organize full      ← the phone's half: rename held\n"
                 "                            files one by one, copy the\n"
-                "                            ready files into the staging\n"
+                "                            ready files into the handoff\n"
                 "                            folder, then send you back here\n"
                 "\n"
                 "  Then come back to this computer — leave the phone\n"
@@ -970,7 +971,7 @@ def phone_full(log):
     everything run.
 
     Renames the held files one by one (d deletes, x stops), copies the
-    ready files into the staging folder for the computer to collect,
+    ready files into the handoff folder for the computer to collect,
     then sends the user back to the computer — mirroring the guided
     end-to-end test's two-device flow.
     """
@@ -1037,7 +1038,7 @@ def phone_full(log):
     print()
     print("TIME TO RETURN TO THE COMPUTER.")
     print()
-    print("Phone side done. The staged files are ready for the")
+    print("Phone side done. The files are ready for the")
     print("computer to collect. Keep the phone plugged in")
     print("(USB debugging ON) and press Enter THERE to continue.")
     print()
@@ -1166,9 +1167,9 @@ def usage(platform):
     if platform == "phone":
         auto_does = (
             "copies new files from DCIM/Pictures/Documents/Download into the "
-            "staging folder your computer pulls from, and uploads them to any "
-            "cloud drive folders found on this phone (Proton Drive, Google "
-            "Drive, ...)."
+            "handoff folder your computer collects from, and uploads them to "
+            "any cloud drive folders found on this phone (Proton Drive, "
+            "Google Drive, ...)."
         )
     else:
         auto_does = (
@@ -1402,8 +1403,9 @@ def computer_only_message(command: str) -> str:
             "phone scans are always production. './organize test' is the\n"
             "dry run.",
         "sync":
-            "Folder sync runs on the computer. The phone only stages new\n"
-            "files ('./organize scan') for the computer to pull.",
+            "Folder sync runs on the computer. The phone only makes new\n"
+            "files available ('./organize scan') for the computer to\n"
+            "collect.",
         "dedupe":
             "Duplicate removal runs on the computer — './organize dedupe'\n"
             "there.",

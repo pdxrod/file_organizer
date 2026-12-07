@@ -960,7 +960,7 @@ class SyncDB:
                 if tgt.is_file():
                     tgt.resolve().relative_to(target_root)
                     tgt.unlink(missing_ok=True)
-                    logger.info("Pruned staged copy of deleted source: %s", tgt)
+                    logger.info("Pruned handoff copy of deleted source: %s", tgt)
             except (OSError, ValueError):
                 pass
             self.conn.execute(

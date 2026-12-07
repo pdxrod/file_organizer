@@ -51,7 +51,7 @@ First-time notes:
 |------------|--------------|
 | **Organize** | Scans folders and builds a tree of **soft links** under the `organized` folder — inside the `file_organizer` folder by default, anywhere you like via `output_base` — grouped by type, year, and content categories. Original files stay where they are. |
 | **Folder sync** | Bidirectionally or one-way synchronizes folder pairs (e.g. computer ↔ Proton Drive, computer → external disk) with `rsync`. |
-| **Phone sync** | Copies new files from your Android phone to a staging folder, from where they reach the cloud and your computer. New files are always copied immediately. |
+| **Phone sync** | Copies new files from your Android phone to a handoff folder, from where they reach the cloud and your computer. New files are always copied immediately. |
 | **Deduplication** | Optionally finds and removes duplicate real files by content hash. |
 | **Auto Git** | Optionally runs `git init` in development folders that don't have one yet. |
 
@@ -105,8 +105,8 @@ which commands to use.
 ./organize rename-real  # actually rename them
 ./organize gui          # desktop app
 ./organize web          # web UI
-./organize pull         # pull phone staging over USB (adb)
-./organize push         # push to the phone's staging over USB
+./organize pull         # pull phone files over USB (adb)
+./organize push         # push to the phone over USB
 ./organize list         # list connected phones
 
 # Phone
@@ -170,7 +170,7 @@ values there. The editor also opens automatically when you run plain
 `./organize` with a missing or invalid `config.yaml`.
 
 On the phone, the SAME editor edits `phone_sync_config.yaml` the same
-way — source folders, the staging folder, cloud sync, the free-space
+way — source folders, the handoff folder, cloud sync, the free-space
 guard, rename rules, scan timing, filters and
 exclusions. It needs no PyYAML: it writes the flat YAML subset the
 phone daemon's built-in parser reads, so it works on Termux as-is.
@@ -312,10 +312,10 @@ Phone (Termux)                         Computer                        Cloud
 1. `phone_sync` scans the folders you configured, skips junk, and copies
    new files into `/storage/emulated/0/file_organizer_staging`
    (keeping their folder structure, e.g. `DCIM/Camera/IMG_001.jpg`).
-2. On the computer, `./organize pull` fetches the staging folder over USB
-   (or wireless ADB) and maps each staging subfolder to a computer folder:
+2. On the computer, `./organize pull` fetches the handoff folder over USB
+   (or wireless ADB) and maps each handoff subfolder to a computer folder:
    a `staging_map:` override first, then a same-named folder under
-   MAIN_DRIVE (e.g. `staging/Music` → `MAIN_DRIVE/Music`), then
+   MAIN_DRIVE (e.g. the phone's `Music` folder → `MAIN_DRIVE/Music`), then
    `MAIN_DRIVE/misc` (created on demand) for anything it can't place.
    With `phone_pull.auto_pull: true` (the default), every production
    `./organize auto` cycle does this pull automatically when a phone is
@@ -326,7 +326,7 @@ Phone (Termux)                         Computer                        Cloud
    Google Drive, or an external disk.
 4. `./organize push` copies files from the cloud back to the phone.
 
-Deleting a photo on the phone removes it from staging on the next
+Deleting a photo on the phone removes its handoff copy on the next
 cleanup.
 
 ---
@@ -503,7 +503,7 @@ One command runs the whole thing: **`./organize test`**.
   run takes minutes.
 - On the PHONE (run it there when the computer says "PHONE TIME") it
   creates the phone test files, walks you through the renames, copies the
-  files which are ready into the staging folder, and sends you back to
+  files which are ready into the handoff folder, and sends you back to
   the computer.
 - Every step is announced first and waits for Enter, so you always know
   what is happening and what to do next.
@@ -576,7 +576,7 @@ stage:
    ```bash
    cd ~/file_organizer
    ./organize full      # the phone's half: rename held files one by
-                        # one, copy the ready files into the staging
+                        # one, copy the ready files into the handoff
                         # folder, then send you back to the computer
    ```
 
@@ -584,7 +584,7 @@ stage:
    connected? It says so, skips the handoff, and runs the computer half
    anyway.
 
-2. **`./organize auto`** — pulls the phone's staging folder, builds the
+2. **`./organize auto`** — collects the phone's handoff folder, builds the
    `organized` link tree, syncs your drive pairs, runs auto-git, and
    removes duplicates (including `photo (1).png` copy clutter).
 
@@ -655,7 +655,7 @@ highlights:
 | Key | Purpose |
 |-----|---------|
 | `source_directories` | Folders on the phone to monitor. Default: DCIM, Documents, Download, and the common picture-app folders under Pictures (WhatsApp, LINE, Messenger, Twitter, X, PhotosEditor, Instagram, Facebook, Snapchat, Telegram, Signal, Reddit, TikTok, Discord, PicsArt) — listed explicitly so an unlisted Pictures subfolder like a banking app's is never scanned |
-| `target_directory` | Staging folder (`/storage/emulated/0/file_organizer_staging`) |
+| `target_directory` | The phone's handoff folder (`/storage/emulated/0/file_organizer_staging`) |
 | `scan_interval_seconds` | How often to check for new files |
 | `include_extensions` / `exclude_extensions` | Extension filters |
 | `exclude_patterns` / `exclude_folder_names` | Never-copy lists (merged with defaults) |
@@ -707,7 +707,7 @@ Settings: `run_lock_enabled`, `run_lock_dir`, `run_lock_stale_minutes`.
 | macOS | Full support (primary platform) |
 | Linux | Full support |
 | Windows | Supported (symlinks need Developer Mode; rsync via WSL) |
-| Android | Supported via Termux (phone sync + staging) |
+| Android | Supported via Termux (phone sync + handoff folder) |
 | iOS | Not planned |
 
 ---

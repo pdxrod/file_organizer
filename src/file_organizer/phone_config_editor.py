@@ -2,7 +2,7 @@
 
 Same conversation as the computer editor (Enter keeps, 'e' edits, 'x'
 quits without saving, 's' saves and quits, Ctrl+C/EOF cancel cleanly),
-but for the phone daemon's settings — source folders, the staging
+but for the phone daemon's settings — source folders, the handoff
 folder, cloud sync, the free-space guard, rename rules, scan timing,
 rules, scan timing, filters and exclusions.
 
@@ -295,7 +295,7 @@ def _create_from_template(template_path: str, config_path: str) -> Optional[str]
 
 
 def _staging_inside_source(sources: List[str], target: str) -> Optional[str]:
-    """Warn when the staging folder is inside a source folder (or vice
+    """Warn when the handoff folder is inside a source folder (or vice
     versa) — the daemon would re-copy its own output every scan."""
     t = os.path.expanduser(str(target)).rstrip("/")
     if not t:
@@ -305,9 +305,9 @@ def _staging_inside_source(sources: List[str], target: str) -> Optional[str]:
         if not s:
             continue
         if t == s or t.startswith(s + "/"):
-            return f"the staging folder is inside a source folder ({src})"
+            return f"the handoff folder is inside a source folder ({src})"
         if s.startswith(t + "/"):
-            return f"a source folder is inside the staging folder ({src})"
+            return f"a source folder is inside the handoff folder ({src})"
     return None
 
 
@@ -367,16 +367,16 @@ def run_phone_editor(config_path: str, template_path: Optional[str] = None,
             cfg["source_directories"],
             "Folders the daemon watches for new files. Missing folders are\n"
             "skipped silently, so it is safe to keep a generous list. The\n"
-            "staging folder must NOT be inside any of these.",
+            "handoff folder must NOT be inside any of these.",
             input_fn, output_fn,
             example="/storage/emulated/0/DCIM",
         )
 
         output_fn("")
-        output_fn("Staging folder")
+        output_fn("Handoff folder")
         output_fn("  Files are copied here, keeping their relative folder")
-        output_fn("  structure — the computer pulls them from here over USB.")
-        target = ask("  staging folder:", input_fn, output_fn,
+        output_fn("  structure — the computer collects them from here over USB.")
+        target = ask("  handoff folder:", input_fn, output_fn,
                      default=cfg["target_directory"],
                      prefill=str(cfg["target_directory"]))
         if target is not None:
@@ -386,7 +386,8 @@ def run_phone_editor(config_path: str, template_path: Optional[str] = None,
             cfg, "sync_cloud_drives", "Cloud sync on the phone",
             "Copies new files straight into the cloud drive folders found\n"
             "on this device (Proton Drive, Google Drive, …) — no computer\n"
-            "needed. Off = only stage files for the computer's USB pull.",
+            "needed. Off = only make files available for the computer's\n"
+            "USB pull.",
             input_fn, output_fn,
         ):
             sub = ask("  subfolder inside each cloud drive:",
@@ -502,7 +503,7 @@ def run_phone_editor(config_path: str, template_path: Optional[str] = None,
         _ask_number(
             cfg, "prune_max_age_days", "Prune stale entries after N days",
             "If a source file has been deleted for at least this many\n"
-            "days, its database entry and staged copy are removed.",
+            "days, its database entry and handoff copy are removed.",
             input_fn, output_fn, minimum=0,
         )
 
@@ -530,7 +531,7 @@ def run_phone_editor(config_path: str, template_path: Optional[str] = None,
         output_fn("")
         output_fn("Will it work?")
         output_fn(f"  {path_status(str(cfg['target_directory']))}   "
-                  f"staging: {cfg['target_directory']}")
+                  f"handoff folder: {cfg['target_directory']}")
         warn = _staging_inside_source(
             cfg["source_directories"], str(cfg["target_directory"])
         )

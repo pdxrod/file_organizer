@@ -225,7 +225,7 @@ class PhoneConfigEditorTests(unittest.TestCase):
         warn = pe._staging_inside_source(
             ["/storage/emulated/0/staging/sub"],
             "/storage/emulated/0/staging")
-        self.assertIn("inside the staging folder", warn)
+        self.assertIn("inside the handoff folder", warn)
 
 
 if __name__ == "__main__":
