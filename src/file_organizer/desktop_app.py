@@ -305,7 +305,7 @@ class OrganizerGUI:
     def _start_daemon(self):
         holder = self._daemon_pid()
         if holder:
-            self._log("File_organizer daemon is already running.")
+            self._log("organize is already running.")
             self._log("Only one organizer may run at a time — Stop it "
                       "here (or './organize stop') before starting another.")
             self.status_var.set("Already running.")
