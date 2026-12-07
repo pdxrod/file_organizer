@@ -147,10 +147,9 @@ class RunLock:
                         return False
                     continue  # retry the atomic create once
                 logger.warning(
-                    "Another organizer is running on another computer "
-                    "(lock %s, holder: %s, refreshed %.0f s ago). "
-                    "Backing out of this cycle; the next scheduled run "
-                    "will retry.",
+                    "organize is already running (lock %s, holder: %s, "
+                    "refreshed %.0f s ago) — this copy backs out of its "
+                    "cycle; the next scheduled run will retry.",
                     self._path, holder, age,
                 )
                 return False

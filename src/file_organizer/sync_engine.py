@@ -307,8 +307,9 @@ class SyncEngine:
                         return False
                     continue  # retry the atomic create once
                 logger.warning(
-                    "Another device is syncing this pair (lock %s, holder: %s) "
-                    "— skipping it this cycle; a later cycle will pick it up.",
+                    "Another organize copy is syncing this pair (here or "
+                    "on another device) (lock %s, holder: %s) — skipping "
+                    "it this cycle; a later cycle will pick it up.",
                     lock_path, holder or "unknown",
                 )
                 return False
@@ -856,7 +857,8 @@ class SyncEngine:
                 lock_held = self._acquire_lock(lock_dir)
                 if not lock_held:
                     summary["errors"].append(
-                        "Sync pair skipped — lock held by another device: "
+                        "Sync pair skipped — lock held by another "
+                        "organize copy: "
                         f"{folder_a} ↔ {folder_b}"
                     )
                     continue
@@ -938,7 +940,8 @@ class SyncEngine:
                 lock_held = self._acquire_lock(lock_dir)
                 if not lock_held:
                     summary["errors"].append(
-                        "One-way sync skipped — lock held by another device: "
+                        "One-way sync skipped — lock held by another "
+                        "organize copy: "
                         f"{source} → {target}"
                     )
                     continue

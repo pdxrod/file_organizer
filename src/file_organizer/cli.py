@@ -799,8 +799,9 @@ def main(argv=None):
         sync_engine = SyncEngine(config)
         run_lock = RunLock(config)
         if not run_lock.acquire():
-            print("Another organizer is running on another computer — "
-                  "backing out of this sync. See the log for details.")
+            print("organize is already running (here or on another "
+                  "computer) — skipping this sync. It will happen on "
+                  "the next run.")
             return
         try:
             sync_engine.run_all_sync_pairs()
@@ -812,8 +813,9 @@ def main(argv=None):
         dedup = DedupEngine(config)
         run_lock = RunLock(config)
         if not run_lock.acquire():
-            print("Another organizer is running on another computer — "
-                  "backing out of this dedupe. See the log for details.")
+            print("organize is already running (here or on another "
+                  "computer) — skipping this dedupe. It will happen on "
+                  "the next run.")
             return
         try:
             dedup.run(dry_run=False)
@@ -991,10 +993,10 @@ def main(argv=None):
         run_lock = RunLock(config)
         if real_mode and not run_lock.acquire():
             print(
-                "Another organizer is running on another computer — "
-                "backing out of this run so the cloud drive is not "
-                "read/written from two machines at once. See the log "
-                "for details."
+                "organize is already running (here or on another "
+                "computer) — backing out of this run so two copies "
+                "never touch the cloud drive at once. The next "
+                "scheduled run will retry."
             )
             return
         try:
