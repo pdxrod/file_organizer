@@ -823,6 +823,25 @@ def computer_full(log):
             # The computer's config.yaml is the ONE config file — send
             # its phone settings across before the user touches the
             # phone, so the phone never has to be configured by hand.
+            # adb can be slow, so show a spinner instead of silence.
+            log("Wait — sending your phone settings across…")
+            done = {"flag": False}
+            if sys.stdout.isatty():
+                import threading
+
+                def _spin():
+                    frames = ("|", "/", "-", "\\")
+                    i = 0
+                    while not done["flag"]:
+                        sys.stdout.write("\r  " + frames[i % 4])
+                        sys.stdout.flush()
+                        i += 1
+                        time.sleep(0.15)
+                    sys.stdout.write("\r  done\n")
+                    sys.stdout.flush()
+
+                spinner = threading.Thread(target=_spin, daemon=True)
+                spinner.start()
             try:
                 subprocess.run(
                     ["bash", str(SRC / "phone_pull.sh"), "--push-config",
@@ -831,6 +850,10 @@ def computer_full(log):
                 )
             except (OSError, subprocess.SubprocessError):
                 pass
+            finally:
+                done["flag"] = True
+                if sys.stdout.isatty():
+                    spinner.join(timeout=1)
             _full_pause(
                 "PHONE TIME.\n"
                 "\n"
@@ -950,13 +973,13 @@ def phone_full(log):
           f"held {stats.get('held', 0)}, "
           f"skipped {stats.get('skipped', 0)}, "
           f"errors {stats.get('errors', 0)}")
-    _full_pause(
-        "TIME TO RETURN TO THE COMPUTER.\n"
-        "\n"
-        "Phone side done. The staged files are ready for the computer\n"
-        "to collect. Keep the phone plugged in (USB debugging ON) and\n"
-        "press Enter THERE to continue."
-    )
+    print()
+    print("TIME TO RETURN TO THE COMPUTER.")
+    print()
+    print("Phone side done. The staged files are ready for the")
+    print("computer to collect. Keep the phone plugged in")
+    print("(USB debugging ON) and press Enter THERE to continue.")
+    print()
     return 0
 
 
