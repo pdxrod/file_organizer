@@ -639,7 +639,7 @@ def phone_setup(log):
     log(f"     - Or edit {cfg_path} (nano on Termux).")
     log("     - On Android: target_directory = /storage/emulated/0/file_organizer_staging\n"
         "                  (that's the handoff folder the computer collects from)")
-    log("     - Never use TAB characters in YAML — spaces only.")
+    log("     - Never use TAB characters in the config file — spaces only.")
     log("  2. Dry-run test:   ./organize test")
     log("  3. Production scan: ./organize scan")
     log("  4. Run in the background: ./organize start")
@@ -876,8 +876,8 @@ def computer_full(log):
     print("     auto-git, deduplicate.")
     print("  3. './organize route-real'  — move files into their category")
     print("     and year folders (undo: './organize route-undo').")
-    print("  4. './organize tidy-real'   — OCR-rename generic-named images,")
-    print("     year subfolders, folder tidy, Music mirror to Proton Drive.")
+    print("  4. './organize tidy-real'   — gives machine-named images proper",
+          "     names, year subfolders, folder tidy, Music mirror to Proton Drive.")
     print()
     print("Each step announces itself as it runs. Already-done work is")
     print("skipped, so rerunning is safe.")

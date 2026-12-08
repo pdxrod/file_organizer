@@ -439,7 +439,7 @@ def main(argv=None):
                         help="Sweep loose files into the router.misc_folders "
                              "configured in config.yaml — plan unless --REAL")
     parser.add_argument("--tidy", action="store_true",
-                        help="One-command tidy: OCR renames, year-sort, "
+                        help="One-command tidy: content-based names, year-sort, "
                              "folder tidy, and a Music mirror to Proton "
                              "Drive — plan unless --REAL")
     parser.add_argument("--config", type=str, default="config.yaml", help="Config file path")
@@ -591,7 +591,7 @@ def main(argv=None):
         else:
             print("No new decisions — every file already has one "
                   "(see './organize route-status').")
-        print(f"AI help: OCR read {stats['ocr_used']} file(s); "
+        print(f"AI help: read the text in {stats['ocr_used']} file(s); "
               f"DeepSeek made {stats['deepseek_calls']} call(s)")
         if stats["copies_found"] and not real_mode:
             print(f"Would remove {stats['copies_found']} duplicate "
@@ -648,8 +648,8 @@ def main(argv=None):
         print(f"\n[1/2] Content-based names, sweeping: {roots_desc}")
         stats = router.rename_pass(apply=real_mode)
         print(f"  Scanned {stats['scanned']} file(s); "
-              f"{stats['eligible']} had auto-generated names; "
-              f"OCR read {stats['ocr_used']} of them.")
+              f"{stats['eligible']} had machine-made names; "
+              f"read the text in {stats['ocr_used']} of them.")
         if stats["renames"]:
             verb = "Renamed" if real_mode else "Would rename"
             print(f"  {verb} {len(stats['renames'])} file(s):")
@@ -721,7 +721,7 @@ def main(argv=None):
         print("=== Tidy plan — nothing changed yet ===" if not real_mode
               else "=== Tidy — applying ===")
 
-        print("\n[1/5] Rename generic-named images from OCR text:")
+        print("\n[1/5] Give machine-named images proper names:")
         r = router.rename_pass(apply=real_mode)
         print(f"  scanned {r['scanned']}, eligible {r['eligible']}, "
               f"renames planned {len(r['renames'])}")
