@@ -385,7 +385,7 @@ class OrganizerGUI:
         self.root.destroy()
 
     def _stop_daemon(self):
-        self._log("Stopping daemon...")
+        self._log("Stopping the program...")
         self.status_var.set("Stopping...")
         killed = []
         holder = self._daemon_pid()
@@ -408,15 +408,15 @@ class OrganizerGUI:
                     continue
                 self._kill_pid(pid, killed)
         except Exception as e:
-            self._log(f"Error scanning for daemon processes: {e}")
+            self._log(f"Error checking for running programs: {e}")
         self._running = False
         if killed:
             n = len(killed)
             self.status_var.set(f"Stopped {n} process(es).")
-            self._log(f"Daemon stopped ({n} process{'es' if n > 1 else ''}).")
+            self._log(f"Program stopped ({n} process{'es' if n > 1 else ''}).")
         else:
-            self.status_var.set("No daemon running.")
-            self._log("No file_organizer daemon found.")
+            self.status_var.set("Not running.")
+            self._log("No file_organizer program found.")
 
     def run(self):
         self.root.mainloop()

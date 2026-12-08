@@ -963,7 +963,7 @@ def main(argv=None):
                     run_lock.release()
                 time.sleep(sleep_for)
         except KeyboardInterrupt:
-            logger.info("Daemon stopped.")
+            logger.info("Program stopped.")
         finally:
             signal.signal(signal.SIGTERM, previous)
             release(lock, pid_path)

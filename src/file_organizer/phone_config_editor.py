@@ -365,7 +365,7 @@ def run_phone_editor(config_path: str, template_path: Optional[str] = None,
         edit_path_list(
             "Source folders",
             cfg["source_directories"],
-            "Folders the daemon watches for new files. Missing folders are\n"
+            "Folders organize watches for new files. Missing folders are\n"
             "skipped silently, so it is safe to keep a generous list. The\n"
             "handoff folder must NOT be inside any of these.",
             input_fn, output_fn,
@@ -408,7 +408,7 @@ def run_phone_editor(config_path: str, template_path: Optional[str] = None,
 
         _ask_number(
             cfg, "min_free_space_mb", "Free-space guard (MB)",
-            "The daemon stops copying when the target has less free space\n"
+            "organize stops copying when the target has less free space\n"
             "than this — it never fills the phone up. 0 = off.",
             input_fn, output_fn, minimum=0,
         )
@@ -433,7 +433,7 @@ def run_phone_editor(config_path: str, template_path: Optional[str] = None,
         )
         _ask_number(
             cfg, "scan_interval_seconds", "Scan interval (seconds)",
-            "How often the daemon checks for new files. 60-300 is\n"
+            "How often organize checks for new files. 60-300 is\n"
             "responsive; 300 saves battery.",
             input_fn, output_fn, minimum=10,
         )
