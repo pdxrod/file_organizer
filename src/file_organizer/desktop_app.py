@@ -23,6 +23,40 @@ except ImportError:
     print("Install: brew install python-tk@3.x (macOS) or apt install python3-tk (Linux)")
     sys.exit(1)
 
+
+class _ToolTip:
+    """A small pop-up that describes a widget while the mouse rests on
+    it. Tk has no built-in tooltip, so this is a borderless Toplevel
+    shown on <Enter> and destroyed on <Leave>/click."""
+
+    def __init__(self, widget, text):
+        self.widget = widget
+        self.text = text
+        self.tip = None
+        widget.bind("<Enter>", self._show)
+        widget.bind("<Leave>", self._hide)
+        widget.bind("<ButtonPress>", self._hide)
+
+    def _show(self, _event=None):
+        if self.tip is not None:
+            return
+        x = self.widget.winfo_rootx() + 16
+        y = self.widget.winfo_rooty() + self.widget.winfo_height() + 8
+        self.tip = tk.Toplevel(self.widget)
+        self.tip.wm_overrideredirect(True)
+        self.tip.wm_geometry(f"+{x}+{y}")
+        label = tk.Label(
+            self.tip, text=self.text, justify=tk.LEFT,
+            background="#ffffe0", relief=tk.SOLID, borderwidth=1,
+            wraplength=380, padx=8, pady=5, font=("TkDefaultFont", 11),
+        )
+        label.pack()
+
+    def _hide(self, _event=None):
+        if self.tip is not None:
+            self.tip.destroy()
+            self.tip = None
+
 # Apple's bundled /usr/bin/python3 ships Tk 8.5 (2010-era Aqua Tk), which
 # draws an empty black window and burns CPU on modern macOS. If this
 # process was launched directly with such an interpreter, re-launch under
@@ -115,12 +149,43 @@ class OrganizerGUI:
         btn_frame = ttk.Frame(main)
         btn_frame.pack(fill=tk.X, pady=5)
 
-        ttk.Button(btn_frame, text="Test Run", command=self._test_run).pack(side=tk.LEFT, padx=2)
-        ttk.Button(btn_frame, text="Full Cycle", command=self._full_cycle).pack(side=tk.LEFT, padx=2)
-        ttk.Button(btn_frame, text="Sync Only", command=self._sync_only).pack(side=tk.LEFT, padx=2)
-        ttk.Button(btn_frame, text="Start", command=self._start_daemon).pack(side=tk.LEFT, padx=2)
-        ttk.Button(btn_frame, text="Stop", command=self._stop_daemon).pack(side=tk.LEFT, padx=2)
-        ttk.Button(btn_frame, text="Exit", command=self._exit_app).pack(side=tk.RIGHT, padx=2)
+        def _button(text, command, tip, side=tk.LEFT):
+            b = ttk.Button(btn_frame, text=text, command=command)
+            b.pack(side=side, padx=2)
+            _ToolTip(b, tip)
+            return b
+
+        _button(
+            "Test Run", self._test_run,
+            "One safe test run: shows what would happen without "
+            "changing anything.",
+        )
+        _button(
+            "Full Cycle", self._full_cycle,
+            "One full run: scans your folders, builds the organized/ "
+            "links, syncs your drive pairs, runs auto-git and dedup — "
+            "the same as './organize auto'.",
+        )
+        _button(
+            "Sync Only", self._sync_only,
+            "Sync only: copies your folder pairs to Proton Drive and "
+            "other drives. Nothing else runs.",
+        )
+        _button(
+            "Start", self._start_daemon,
+            "Start: runs organize in the background on a schedule, "
+            "over and over.",
+        )
+        _button(
+            "Stop", self._stop_daemon,
+            "Stop: stops the background program.",
+        )
+        _button(
+            "Exit", self._exit_app,
+            "Exit: closes this window. The background program keeps "
+            "running if you started it.",
+            side=tk.RIGHT,
+        )
 
         # Log output
         log_frame = ttk.LabelFrame(main, text="Log", padding=5)
