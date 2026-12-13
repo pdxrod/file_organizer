@@ -282,6 +282,23 @@ class DownloadCopyTests(unittest.TestCase):
                          ["foo.pdf"])
         self.assertTrue(base.exists())
 
+    def test_differing_download_copies_are_deduped_among_themselves(self):
+        # The same version under many counters: only the lowest-numbered
+        # copy of each distinct content survives.
+        self._write("latest.txt", "base content")
+        self._write("latest_1.txt", "version A")
+        self._write("latest_5.txt", "version A")
+        self._write("latest_2.txt", "version B")
+        actions = plan_download_copies(self.dir)
+        deleted = sorted(a.path.name for a in actions
+                         if a.kind == "delete")
+        self.assertEqual(deleted, ["latest_5.txt"])
+        apply_collapse(actions, dry_run=False)
+        self.assertEqual(
+            sorted(p.name for p in self.dir.iterdir()),
+            ["latest.txt", "latest_1.txt", "latest_2.txt"],
+        )
+
     def test_chained_counters_resolve_to_deep_base(self):
         # welch_labs_guide_to_ai_rev_12-1_1.pdf → rev_12-1 → rev_12
         base = self._write("welch_labs_guide_to_ai_rev_12.pdf", "x")

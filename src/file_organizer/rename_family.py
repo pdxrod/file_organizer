@@ -584,6 +584,17 @@ def _normalized_copy_name(stem: str, ext: str) -> Optional[str]:
     return None
 
 
+def _download_counter(name: str) -> int:
+    """The numeric counter of a download-copy name, else 0. Used to order
+    family members so de-duplication keeps the lowest counter."""
+    stem, _ext = os.path.splitext(name)
+    for rx in _DOWNLOAD_SUFFIX_RES:
+        m = rx.match(stem)
+        if m:
+            return int(m.group("n"))
+    return 0
+
+
 def plan_download_copies(directory, min_age_seconds: int = 0) -> List[CollapseAction]:
     """Plan the deletion of download-counter copies: foo_1.png, foo (1).png,
     foo-1.pdf, foo 1.ext, foo (1) (1).jpg — including chained counters like
@@ -599,6 +610,10 @@ def plan_download_copies(directory, min_age_seconds: int = 0) -> List[CollapseAc
     touched, and copies with no base file are left alone — numbered names
     are often real, different files.
 
+    Copies whose content DIFFERS from the base are also de-duplicated
+    against each other: the same bytes under many counters keep only the
+    lowest-numbered copy (how latest_1..latest_77 piles grow).
+
     Returns a list of delete/rename actions; nothing is touched on disk.
     """
     directory = Path(directory)
@@ -612,6 +627,9 @@ def plan_download_copies(directory, min_age_seconds: int = 0) -> List[CollapseAc
 
     now = time.time()
     claimed: set = set()  # names a rename action already takes
+    # Group each member under the first existing base of its family
+    # (mirrors the original per-member loop's search order).
+    families: Dict[Path, List[Path]] = {}
     for name, path in entries.items():
         stem, ext = os.path.splitext(name)
         bases = _strip_download_suffixes(stem)
@@ -621,43 +639,70 @@ def plan_download_copies(directory, min_age_seconds: int = 0) -> List[CollapseAc
             base = entries.get(base_stem + ext)
             if base is None:
                 continue  # no plain base at this level — try deeper
+            families.setdefault(base, []).append(path)
+            break
+
+    for base, members in families.items():
+        # Lowest counter first, so de-duplication keeps the smallest
+        # numbered copy of each distinct content.
+        members.sort(key=lambda p: _download_counter(p.name))
+        seen: Dict[str, Path] = {}
+        deleted_dupes = 0
+        for path in members:
+            name = path.name
+            stem, ext = os.path.splitext(name)
             if min_age_seconds > 0:
                 try:
                     age = now - path.stat().st_mtime
                 except OSError:
                     age = float("inf")
                 if age < min_age_seconds:
-                    break
-            if files_differ(path, base):
-                # A same-named base exists but is a DIFFERENT file: keep
-                # the copy, but rename it to the '_N' form so no '(1)'
-                # name survives ('foo (1).png' → 'foo_1.png'). A plain
-                # '_N' name is never renamed (item 10).
-                normalized = _normalized_copy_name(stem, ext)
-                if normalized is not None:
-                    candidate = next_free_name(
-                        directory, normalized, taken=claimed
-                    )
-                    claimed.add(candidate)
-                    actions.append(
-                        CollapseAction("rename", path, directory / candidate)
-                    )
-                    logger.info(
-                        "Different content from %s — rename %s → %s",
-                        base.name, name, candidate,
-                    )
-                else:
-                    logger.info(
-                        "Kept %s — different content from %s",
-                        name, base.name,
-                    )
-                break  # a same-named base exists but is a different file
+                    continue
+            if not files_differ(path, base):
+                logger.info(
+                    "Redundant download copy: %s (identical to %s)",
+                    name, base.name,
+                )
+                actions.append(CollapseAction("delete", path))
+                continue
+            # Different content from the base: keep ONE copy per distinct
+            # content — the rest are the same bytes under yet another
+            # counter (how latest_1..latest_77 piles grow).
+            h = _content_hash(path)
+            if h is not None:
+                if h in seen:
+                    actions.append(CollapseAction("delete", path))
+                    deleted_dupes += 1
+                    continue
+                seen[h] = path
+            # Keep the copy, but rename it to the '_N' form so no '(1)'
+            # name survives ('foo (1).png' → 'foo_1.png'). A plain
+            # '_N' name is never renamed (item 10).
+            normalized = _normalized_copy_name(stem, ext)
+            if normalized is not None:
+                candidate = next_free_name(
+                    directory, normalized, taken=claimed
+                )
+                claimed.add(candidate)
+                actions.append(
+                    CollapseAction("rename", path, directory / candidate)
+                )
+                logger.info(
+                    "Different content from %s — rename %s → %s",
+                    base.name, name, candidate,
+                )
+            else:
+                logger.info(
+                    "Kept %s — different content from %s",
+                    name, base.name,
+                )
+        if deleted_dupes:
             logger.info(
-                "Redundant download copy: %s (identical to %s)",
-                name, base.name,
+                "Family %s: deleting %d download copies that duplicate "
+                "each other (%d distinct contents kept)",
+                base.name, deleted_dupes, len(seen),
             )
-            actions.append(CollapseAction("delete", path))
-            break
+
     return actions
 
 
