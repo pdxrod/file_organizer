@@ -426,9 +426,10 @@ def main(argv=None):
                         help="Plan content-based renames and '(1)'/copy-name "
                              "cleanups — 'organize rename-real' applies")
     parser.add_argument("--route", action="store_true",
-                        help="Route files into pol/dev/dev-ml/Pictures/Videos/"
-                             "Music/Documents/misc by name AND content (dry-run "
-                             "unless --REAL)")
+                        help="Route files into your category folders "
+                             "(politics, development, pictures, videos, "
+                             "music, documents, misc) by name AND content "
+                             "(dry-run unless --REAL)")
     parser.add_argument("--route-status", action="store_true",
                         help="Show what the router has decided so far")
     parser.add_argument("--route-undo", nargs="?", const=0, type=int,
@@ -440,8 +441,7 @@ def main(argv=None):
                              "configured in config.yaml — plan unless --REAL")
     parser.add_argument("--tidy", action="store_true",
                         help="One-command tidy: content-based names, year-sort, "
-                             "folder tidy, and a Music mirror to Proton "
-                             "Drive — plan unless --REAL")
+                             "folder tidy, and misc sweep — plan unless --REAL")
     parser.add_argument("--config", type=str, default="config.yaml", help="Config file path")
     parser.add_argument("-v", "--verbose", action="store_true", help="Verbose logging")
     # Flags are case-insensitive and dashes are optional (real/-real/

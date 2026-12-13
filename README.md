@@ -355,7 +355,7 @@ cleanup.
 | `route` / `route-real` | Plan / move new files into their buckets (politics, pictures, videos, documents…) |
 | `route-undo` | Put the last routed files back |
 | `rename` / `rename-real` | Plan / give files sensible names: reads their content, and tidies up `photo (1).png`-style copy names |
-| `tidy` / `tidy-real` | Plan / do the full tidy-up: content names, year folders, folder tidy, misc sweep, Music backup |
+| `tidy` / `tidy-real` | Plan / do the full tidy-up: content names, year folders, folder tidy, misc sweep |
 | `gui` / `web` | Desktop app / web page |
 | `pull` / `push` / `list` | Phone ↔ computer over USB (adb) |
 | `config` | Change your settings, step by step — no text editor needed |
@@ -593,9 +593,8 @@ stage:
    year folders (changed your mind? `./organize route-undo`).
 
 4. **`./organize tidy-real`** — gives machine-named files sensible
-   names, sorts dated files into year subfolders, tidies folders,
-   sweeps loose files into your misc folders, and backs up Music to
-   Proton Drive.
+   names, sorts dated files into year subfolders, tidies folders, and
+   sweeps loose files into your misc folders.
 
 A background daemon is stopped for the run and started again afterwards.
 Everything already done is skipped, so rerunning `full` is safe.
