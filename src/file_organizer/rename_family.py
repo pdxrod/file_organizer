@@ -38,7 +38,7 @@ import re
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable, List, Optional
+from typing import Dict, Iterable, List, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -114,6 +114,51 @@ def files_differ(a: Path, b: Path) -> bool:
     if ha is None or hb is None:
         return True
     return ha != hb
+
+
+def find_same_content_copy(directory, base_name: str, source) -> Optional[Path]:
+    """Existing copy of `source`'s content among base_name's '_N' family,
+    else None. The base itself and every numbered member are checked;
+    size and SHA-256 must BOTH match, so a match is never a guess.
+    Unreadable or oversized files never match.
+
+    The phone copy path uses this to reuse an already-staged copy instead
+    of minting yet another '_N' name for the same bytes (how the
+    latest_1..latest_67 piles grew).
+    """
+    directory = Path(directory)
+    source = Path(source)
+    try:
+        src_size = source.stat().st_size
+    except OSError:
+        return None
+    src_hash = _content_hash(source)
+    if src_hash is None:
+        return None
+    base = directory / base_name
+    candidates = [base] if base.is_file() else []
+    stem, ext = os.path.splitext(base_name)
+    try:
+        entries = list(directory.iterdir())
+    except OSError:
+        entries = []
+    for p in entries:
+        if not p.is_file() or p.name == base_name:
+            continue
+        m = _UNDERSCORE_N_RE.match(p.name)
+        if not m:
+            continue
+        if m.group("base") == stem and (m.group("ext") or "") == ext:
+            candidates.append(p)
+    for cand in candidates:
+        try:
+            if cand.stat().st_size != src_size:
+                continue
+        except OSError:
+            continue
+        if _content_hash(cand) == src_hash:
+            return cand
+    return None
 
 
 @dataclass
@@ -241,6 +286,21 @@ def plan_collapse(directory, min_age_seconds: int = 0,
     return actions
 
 
+def _younger_than(path: Path, now: float, min_age_seconds: int) -> bool:
+    """True when the file is younger than the min-age window. Unknown
+    mtime counts as old — a guess must never skip a deletion."""
+    try:
+        return now - path.stat().st_mtime < min_age_seconds
+    except OSError:
+        return False
+
+
+def _number_suffix(name: str) -> int:
+    """The '_N' suffix value of a family member name, else 0."""
+    m = _UNDERSCORE_N_RE.match(name)
+    return int(m.group("n")) if m else 0
+
+
 def plan_underscore_duplicates(directory, min_age_seconds: int = 0,
                                identical_only: bool = True) -> List[CollapseAction]:
     """Plan the deletion of plain '_N' duplicates (foo_1.png, report_2.pdf)
@@ -251,6 +311,10 @@ def plan_underscore_duplicates(directory, min_age_seconds: int = 0,
     often DIFFERENT files (web archives: combo_019.js vs combo.js), the
     default is identical_only=True: the _N copy is only deleted when its
     content is IDENTICAL to the base. The base itself is never touched.
+
+    Numbered members are also de-duplicated against EACH OTHER: the same
+    content that arrived many times under fresh numbers (the
+    latest_1..latest_67 pile-ups) keeps only its lowest-numbered copy.
 
     Returns a list of "delete" actions; nothing is touched on disk.
     """
@@ -264,26 +328,58 @@ def plan_underscore_duplicates(directory, min_age_seconds: int = 0,
         return actions
 
     now = time.time()
+    # Group numbered members per base file (family).
+    families: Dict[str, List[Path]] = {}
     for name, path in names.items():
         m = _UNDERSCORE_N_RE.match(name)
         if not m:
             continue
         base_name = m.group("base") + (m.group("ext") or "")
-        base = names.get(base_name)
-        if base is None:
-            continue  # no base file — could be a legit numbered name
-        if min_age_seconds > 0:
-            try:
-                age = now - path.stat().st_mtime
-            except OSError:
-                age = float("inf")
-            if age < min_age_seconds:
+        if base_name in names:
+            families.setdefault(base_name, []).append(path)
+
+    for base_name, members in families.items():
+        base = names[base_name]
+        if not identical_only:
+            # Aggressive mode (caller opts in): every numbered member goes.
+            for path in members:
+                if min_age_seconds > 0 and _younger_than(
+                        path, now, min_age_seconds):
+                    continue
+                actions.append(CollapseAction("delete", path))
+            continue
+
+        # Safe mode: members identical to the base are deleted outright;
+        # the rest survive only if their content is new to the family —
+        # otherwise they are the same bytes under another number.
+        members.sort(key=lambda p: _number_suffix(p.name))
+        seen: Dict[str, Path] = {}
+        deleted_dupes = 0
+        for path in members:
+            if min_age_seconds > 0 and _younger_than(
+                    path, now, min_age_seconds):
                 continue
-        if identical_only and files_differ(path, base):
+            if not files_differ(path, base):
+                actions.append(CollapseAction("delete", path))
+                continue
+            h = _content_hash(path)
+            if h is None:
+                logger.info("Kept %s — could not compare its content",
+                            path.name)
+                continue
+            if h in seen:
+                actions.append(CollapseAction("delete", path))
+                deleted_dupes += 1
+                continue
+            seen[h] = path
             logger.info("Kept %s — different content from %s",
                         path.name, base_name)
-            continue
-        actions.append(CollapseAction("delete", path))
+        if deleted_dupes:
+            logger.info(
+                "Family %s: deleting %d numbered copies that duplicate "
+                "each other (%d distinct contents kept)",
+                base_name, deleted_dupes, len(seen),
+            )
 
     return actions
 

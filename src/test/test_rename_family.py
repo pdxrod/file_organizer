@@ -26,7 +26,7 @@ from file_organizer.rename_family import (  # noqa: E402
     plan_underscore_duplicates, plan_download_copies, download_copies_in_tree,
     parse_trailing_counter, strip_trailing_counter, normalize_copy_counter,
     next_free_name, plan_trailing_counter_fixes,
-    trailing_counter_fixes_in_tree,
+    trailing_counter_fixes_in_tree, find_same_content_copy,
 )
 
 import logging  # noqa: E402
@@ -203,6 +203,51 @@ class UnderscoreDuplicateTests(unittest.TestCase):
         self.assertTrue(base.exists())
         self.assertEqual(sorted(p.name for p in self.dir.iterdir()),
                          ["report.txt"])
+
+    def test_numbered_members_duplicating_each_other_are_collapsed(self):
+        # The same version arriving under many fresh numbers: only the
+        # lowest-numbered copy of each content survives.
+        self._write("latest.txt", "base content")
+        self._write("latest_1.txt", "version A")
+        self._write("latest_5.txt", "version A")
+        self._write("latest_9.txt", "version A")
+        self._write("latest_2.txt", "version B")
+        self._write("latest_6.txt", "version B")
+        self._write("latest_3.txt", "version C")
+        actions = plan_underscore_duplicates(self.dir)
+        deleted = sorted(a.path.name for a in actions
+                         if a.kind == "delete")
+        self.assertEqual(deleted,
+                         ["latest_5.txt", "latest_6.txt", "latest_9.txt"])
+        apply_collapse(actions, dry_run=False)
+        self.assertEqual(
+            sorted(p.name for p in self.dir.iterdir()),
+            ["latest.txt", "latest_1.txt", "latest_2.txt",
+             "latest_3.txt"],
+        )
+
+    def test_find_same_content_copy_reuses_numbered_family_copy(self):
+        self._write("latest.txt", "base content")
+        self._write("latest_1.txt", "version A")
+        self._write("latest_2.txt", "version B")
+        src = self.dir / "incoming.txt"
+        src.write_text("version A")
+        self.assertEqual(
+            find_same_content_copy(self.dir, "latest.txt", src).name,
+            "latest_1.txt",
+        )
+        src.write_text("brand new")
+        self.assertIsNone(
+            find_same_content_copy(self.dir, "latest.txt", src))
+
+    def test_find_same_content_copy_matches_the_base_too(self):
+        self._write("latest.txt", "base content")
+        src = self.dir / "incoming.txt"
+        src.write_text("base content")
+        self.assertEqual(
+            find_same_content_copy(self.dir, "latest.txt", src).name,
+            "latest.txt",
+        )
 
 
 class DownloadCopyTests(unittest.TestCase):

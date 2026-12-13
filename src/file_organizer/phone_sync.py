@@ -47,10 +47,12 @@ from typing import Optional, Iterator
 # (python3 phone_sync.py on the phone).
 try:
     from .rename_family import parse_family, plan_collapse, apply_collapse, \
-        plan_underscore_duplicates, next_free_name, normalize_copy_counter
+        plan_underscore_duplicates, next_free_name, normalize_copy_counter, \
+        find_same_content_copy
 except ImportError:  # pragma: no cover - standalone script execution
     from rename_family import parse_family, plan_collapse, apply_collapse, \
-        plan_underscore_duplicates, next_free_name, normalize_copy_counter
+        plan_underscore_duplicates, next_free_name, normalize_copy_counter, \
+        find_same_content_copy
 
 # App-generated name gate + leading-date normalisation (item 13).
 try:
@@ -1602,8 +1604,19 @@ class PhoneSync:
                     logger.info("Updating staged copy in place: %s", target)
                 else:
                     # The user's rule — a different file with the same name
-                    # is never overwritten: keep the staged copy and store
-                    # this variant as name_1.ext, name_2.ext, …
+                    # is never overwritten. Before minting yet another '_N'
+                    # name, reuse an existing family copy that already
+                    # holds this exact content (same bytes under fresh
+                    # numbers is how latest_1..latest_67 piles grow).
+                    reuse = find_same_content_copy(
+                        target.parent, target.name, source,
+                    )
+                    if reuse is not None:
+                        logger.info(
+                            "Same content already staged as %s — reusing it",
+                            reuse.name,
+                        )
+                        return reuse
                     target = target.parent / next_free_name(
                         target.parent, target.name
                     )
