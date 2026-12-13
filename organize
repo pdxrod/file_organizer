@@ -1014,9 +1014,9 @@ def phone_full(log):
     from file_organizer import phone_sync
 
     print()
-    print("=" * 64)
-    print("  organize full — the guided everything run (phone side)")
-    print("=" * 64)
+    print("=" * 53)
+    print("organize full — the guided everything run (phone side)")
+    print("=" * 53)
     print()
 
     cfg_path = Path(__file__).resolve().parent / "phone_sync_config.yaml"
@@ -1035,8 +1035,10 @@ def phone_full(log):
         "  - press Enter to keep it as it is\n"
         "  - d deletes it, x stops the walk\n"
         "\n"
-        "Files you rename are copied. App-named files (Screenshot…,\n"
-        "IMG…) you leave as they are stay on the phone."
+        "Files you rename are stashed, ready to\n"
+        "be copied onto a computer or tablet.\n"
+        "Files you leave, such as files beginning\n"
+        "'Screenshot' or 'IMG', stay on the phone."
     )
     phone_sync.rename_held_interactive(sync)
 
