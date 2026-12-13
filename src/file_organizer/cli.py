@@ -127,15 +127,15 @@ def run_full_cycle(config: Config, dry_run: bool = False):
         logger.info("=== LIVE RUN — changes will be applied ===")
 
     # 1. Auto phone pull — FIRST, before anything else: if a phone is
-    # connected, its handoff files land on this computer before the scan
+    # connected, its ready files land on this computer before the scan
     # builds the organized tree, so freshly pulled files are organized
     # and synced in this same cycle instead of the next one. Best-effort:
     # no device = one quiet log line.
     if not dry_run:
         pulled = run_auto_phone_pull(config)
         if pulled:
-            logger.info("Auto phone pull: pulled phone files into the "
-                        "handoff folder")
+            logger.info("Auto phone pull: pulled the phone's files "
+                        "onto this computer")
 
     # 2. Scan — build allowed extensions from organize_file_types config
     allowed_types: list[str] = config.raw_config.get("organize_file_types", []) or []

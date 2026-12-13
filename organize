@@ -205,8 +205,8 @@ def map_command(platform, argv):
     if key.lstrip("-").lower() in ("full", "full-real"):
         # 'organize full' — the run that does everything. On the
         # computer it drives the whole pipeline; on the phone it runs
-        # the phone's half (rename held files + copy ready files to the
-        # handoff folder) and sends the user back to the computer.
+        # the phone's half (rename held files + make the ready ones
+        # available to the computer) and sends the user back.
         return [key], "full"
     if platform == "computer" and key.lstrip("-").lower() in PHONE_ONLY_COMMANDS:
         # A phone-only subcommand on a computer (rename, stats,
@@ -637,8 +637,7 @@ def phone_setup(log):
     log("Next steps:")
     log("  1. Change any setting: ./organize config (guided).")
     log(f"     - Or edit {cfg_path} (nano on Termux).")
-    log("     - On Android: target_directory = /storage/emulated/0/file_organizer_staging\n"
-        "                  (that's the handoff folder the computer collects from)")
+    log("     - On Android: target_directory = /storage/emulated/0/file_organizer_staging")
     log("     - Never use TAB characters in the config file — spaces only.")
     log("  2. Dry-run test:   ./organize test")
     log("  3. Production scan: ./organize scan")
@@ -824,7 +823,7 @@ def _phone_ready() -> bool:
     Anything else — no ADB, no phones, 'unauthorized', 'offline' —
     counts as not ready. Best-effort: the pull itself is attempted
     inside './organize auto' anyway, so a wrong answer here only skips
-    the phone handoff, never the transfer.
+    the phone-file step, never the transfer.
     """
     import re
     try:
@@ -842,7 +841,7 @@ def computer_full(log):
     """'organize full' — the guided EVERYTHING run (computer only).
 
     One command, the whole pipeline:
-      1. Phone handoff — when a phone is plugged in (and authorized),
+      1. Phone files — when a phone is plugged in (and authorized),
          the user renames and scans on the phone first.
       2. './organize auto'       — pull phone files, analyze contents,
          build the organized soft-link tree, sync drives, auto-git,
@@ -868,16 +867,17 @@ def computer_full(log):
     print("=" * 64)
     print()
     print("One command, the whole pipeline:")
-    print("  1. PHONE handoff — when a phone is plugged in, you run")
+    print("  1. PHONE FILES — when a phone is plugged in, you run")
     print("     './organize full' there; it renames held files and")
-    print("     copies the ready ones into the phone's handoff folder.")
+    print("     gets the ready ones onto this computer.")
     print("  2. './organize auto'        — pull phone files, analyze")
     print("     contents, build the organized soft-link tree, sync drives,")
     print("     auto-git, deduplicate.")
     print("  3. './organize route-real'  — move files into their category")
     print("     and year folders (undo: './organize route-undo').")
-    print("  4. './organize tidy-real'   — gives machine-named images proper",
-          "     names, year subfolders, folder tidy, Music mirror to Proton Drive.")
+    print("  4. './organize tidy-real'   — gives machine-named images proper")
+    print("     names, year subfolders, folder tidy, Music mirror to Proton")
+    print("     Drive.")
     print()
     print("Each step announces itself as it runs. Already-done work is")
     print("skipped, so rerunning is safe.")
@@ -893,7 +893,7 @@ def computer_full(log):
 
     failures = []
     try:
-        # 1. Phone handoff.
+        # 1. Phone files.
         if _phone_ready():
             log("")
             log("Phone detected over USB.")
@@ -938,9 +938,9 @@ def computer_full(log):
                 "  folder, and run:\n"
                 "\n"
                 "    ./organize full      ← the phone's half: rename held\n"
-                "                            files one by one, copy the\n"
-                "                            ready files into the handoff\n"
-                "                            folder, then send you back here\n"
+                "                            files one by one and make the\n"
+                "                            ready ones ready for this\n"
+                "                            computer\n"
                 "\n"
                 "  Then come back to this computer — leave the phone\n"
                 "  plugged in (USB debugging ON) — and press Enter here."
@@ -1005,9 +1005,9 @@ def phone_full(log):
     """'organize full' on the phone — the phone's half of the guided
     everything run.
 
-    Renames the held files one by one (d deletes, x stops), copies the
-    ready files into the handoff folder for the computer to collect,
-    then sends the user back to the computer — mirroring the guided
+    Renames the held files one by one (d deletes, x stops), makes the
+    ready files available for the computer to collect, then sends the
+    user back to the computer — mirroring the guided
     end-to-end test's two-device flow.
     """
     _insert_src_path()
@@ -1199,14 +1199,8 @@ def computer_web(log):
 # ── usage ──────────────────────────────────────────────────────────────────
 
 def usage(platform):
-    if platform == "phone":
-        auto_does = (
-            "copies new files from DCIM/Pictures/Documents/Download into the "
-            "handoff folder your computer collects from, and uploads them to "
-            "any cloud drive folders found on this phone (Proton Drive, "
-            "Google Drive, ...)."
-        )
-    else:
+    auto_does = None
+    if platform != "phone":
         auto_does = (
             "one production scan: pulls phone files over USB first (when a "
             "phone is plugged in), then builds the 'organized' soft-link "
@@ -1216,27 +1210,65 @@ def usage(platform):
         )
     lines = [
         "",
-        "organize — one program for your phone and your computer",
+        ("organize — phone and computer in one"
+         if platform == "phone" else
+         "organize — one program for your phone and your computer"),
         "",
         f"This device looks like a {'phone' if platform == 'phone' else 'computer'}",
         f"({'Android/Termux' if platform == 'phone' else 'macOS/Linux/Windows'}).",
         "",
-        "╔══════════════════════════════════════════════════════╗",
-        "║  START HERE — run this one command:                  ║",
-        "║                                                      ║",
-        "║      ./organize auto                                 ║",
-        "║                                                      ║",
-        "║  auto does everything (see below). Running it again   ║",
-        "║  is safe — already-done work is skipped instantly.    ║",
-        "╚══════════════════════════════════════════════════════╝",
-        "",
-        f"auto on this {'phone' if platform == 'phone' else 'computer'} — {auto_does}",
-        "",
-        "New here? Run './organize sanity' once first (dry-run, changes",
-        "nothing), './organize setup' for a guided first run, or",
-        "'./organize test' for the guided end-to-end test.",
-        "",
     ]
+    if platform == "phone":
+        lines += [
+            "╔════════════════════════════════════╗",
+            "║  START HERE:                      ║",
+            "║                                  ║",
+            "║      ./organize auto             ║",
+            "║                                  ║",
+            "║  auto does everything. Safe to   ║",
+            "║  run again — done work is        ║",
+            "║  skipped instantly.              ║",
+            "╚════════════════════════════════════╝",
+            "",
+            "auto on this phone — finds new files in",
+            "the folders listed in the phone section",
+            "of your config (app folders like",
+            "WhatsApp and X — banking apps are",
+            "skipped) and gets them ready for your",
+            "computer. It also uploads copies to",
+            "any cloud drive folders found on this",
+            "phone (Proton Drive, Google Drive...).",
+            "",
+            "Then on the computer: './organize auto'",
+            "(or './organize pull' for just the",
+            "files) — copies them across and puts",
+            "them where they belong.",
+            "",
+            "New here? Run './organize sanity' once",
+            "first (dry-run, changes nothing),",
+            "'./organize setup' for a guided first",
+            "run, or './organize test' for the",
+            "guided end-to-end test.",
+            "",
+        ]
+    else:
+        lines += [
+            "╔══════════════════════════════════════════════════════╗",
+            "║  START HERE — run this one command:                  ║",
+            "║                                                      ║",
+            "║      ./organize auto                                 ║",
+            "║                                                      ║",
+            "║  auto does everything (see below). Running it again   ║",
+            "║  is safe — already-done work is skipped instantly.    ║",
+            "╚══════════════════════════════════════════════════════╝",
+            "",
+            f"auto on this computer — {auto_does}",
+            "",
+            "New here? Run './organize sanity' once first (dry-run, changes",
+            "nothing), './organize setup' for a guided first run, or",
+            "'./organize test' for the guided end-to-end test.",
+            "",
+        ]
     if platform == "computer":
         lines += [
             "All commands for THIS device (computer):",
@@ -1247,8 +1279,8 @@ def usage(platform):
             "                             config.yaml — sort, organized/ links,",
             "                             sync, auto-git, dedup, routing,",
             "                             naming + tidy, misc sweep — and it",
-            "                             prompts you for the phone handoff",
-            "                             when a phone is plugged in",
+            "                             collects the files your phone has",
+            "                             ready (when one is plugged in)",
             "  ./organize test          ★ guided end-to-end test (with the phone)",
             "  ./organize sanity        a safe dry run — shows what WOULD",
             "                             happen, changes nothing",
@@ -1302,44 +1334,66 @@ def usage(platform):
             "  ./organize rename  rename held files, one by one (d deletes, x stops)",
             "",
             "Phone commands typed here (rename, stats, make-config, …)",
-            "explain themselves — no 'unrecognized argument' errors.",
+            "explain themselves.",
         ]
     else:
         lines += [
             "All commands for THIS device (phone):",
-            "  ./organize auto          ★ production scan — just works",
-            "  ./organize test          ★ guided end-to-end test (with the computer)",
-            "  ./organize sanity        dry-run scan — safe, copies nothing",
-            "  ./organize scan          one production scan (alias: scan-once)",
-            "  ./organize start         run in the background",
-            "  ./organize stop          stop the background program",
-            "  ./organize restart       stop, wait, start again",
-            "  ./organize status        is it running?",
-            "  ./organize version       print the version number",
-            "  ./organize log           follow the log file (q to stop)",
-            "  ./organize stats         sync database statistics",
-            "  ./organize find-cloud-drives  locate your cloud drive folders",
-            "  ./organize setup         first run: find cloud drives + guided setup",
-            "  ./organize config        create or edit settings (guided editor)",
-            "  ./organize make-config   create the config from the template (no questions)",
-            "  ./organize rename        rename held files, one by one (d deletes, x stops)",
+            "  ./organize auto   ★ the everyday run",
+            "  ./organize test   ★ guided end-to-end",
+            "  ./organize sanity  dry-run — safe,",
+            "                      copies nothing",
+            "  ./organize scan   one production run",
+            "  ./organize start   run in background",
+            "  ./organize stop   stop it",
+            "  ./organize restart   stop and start",
+            "  ./organize status   is it running?",
+            "  ./organize version   version number",
+            "  ./organize log   follow the log (q",
+            "                      stops)",
+            "  ./organize stats   sync database",
+            "                      statistics",
+            "  ./organize find-cloud-drives",
+            "      locate your cloud drive folders",
+            "  ./organize setup   first-run guided",
+            "                      setup",
+            "  ./organize config   change settings,",
+            "      step by step (guided editor)",
+            "  ./organize make-config",
+            "      create the config from the",
+            "      template (no questions)",
+            "  ./organize rename   rename held files",
+            "      one by one (d deletes, x stops)",
             "",
-            "Flags (phone): scan-once, dry-run, background, find-cloud-drives,",
-            "  stats, status, stop, make-config, rename-held, config FILE, verbose",
+            "Flags (phone): scan-once, dry-run,",
+            "  background, find-cloud-drives, stats,",
+            "  status, stop, make-config,",
+            "  rename-held, config FILE, verbose",
             "",
-            "USB debugging (so the computer can pull your files):",
-            "  1. Settings → About phone → tap 'Build number' 7 times to",
-            "     unlock Developer options.",
-            "  2. Settings → Developer options → turn ON USB debugging.",
-            "  3. When the computer connects, accept the 'Allow USB debugging?'",
-            "     prompt on this phone (tick 'Always allow from this computer').",
+            "USB debugging (so the computer can pull",
+            "your files):",
+            "  1. Settings → About phone → tap 'Build",
+            "     number' 7 times to unlock",
+            "     Developer options.",
+            "  2. Settings → Developer options → turn",
+            "     ON USB debugging.",
+            "  3. When the computer connects, accept",
+            "     the 'Allow USB debugging?' prompt",
+            "     (tick 'Always allow from this",
+            "     computer').",
             "",
             "On a computer (run there instead):",
-            "  ./organize auto    ★ production scan     ./organize sanity    dry-run scan",
-            "  ./organize full    ★ guided everything run (phone handoff + every step)",
+            "  ./organize auto   ★ the computer run",
+            "                    (pulls your files",
+            "                    and puts them",
+            "                    where they belong)",
+            "  ./organize pull   copy the files",
+            "                    your phone has ready",
+            "  ./organize full   ★ everything, step",
+            "                    by step, guided",
             "",
-            "Computer commands typed here (test-real, sync, route, config, …)",
-            "explain themselves — no 'unrecognized argument' errors.",
+            "Computer commands typed here explain",
+            "themselves.",
         ]
     if platform == "computer":
         lines += [
@@ -1355,11 +1409,13 @@ def usage(platform):
     else:
         lines += [
             "",
-            "Config: this phone uses phone_sync_config.yaml next to organize —",
-            "created from the 'phone:' section of config_template.yaml the first",
-            "time you run. Change it with './organize config' — a guided editor",
-            "(Enter keeps, e edits, x quits, s saves) — no text editor needed.",
-            "The computer's config.yaml is changed the same way on the computer.",
+            "Config: this phone uses",
+            "phone_sync_config.yaml next to organize.",
+            "Change it with './organize config' — a",
+            "guided editor (Enter keeps, e edits, x",
+            "quits, s saves). The computer's",
+            "config.yaml is changed the same way",
+            "on the computer.",
             "",
         ]
     return "\n".join(lines)
@@ -1466,7 +1522,7 @@ def computer_only_message(command: str) -> str:
             "The web UI runs on the computer — './organize web' there.",
         "full":
             "Run './organize full' on the computer — the guided\n"
-            "everything run (phone handoff + auto + route-real +\n"
+            "everything run (phone files + auto + route-real +\n"
             "tidy-real).",
     }
     hint = hints.get(command)

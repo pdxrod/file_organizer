@@ -269,8 +269,11 @@ class UsageTests(unittest.TestCase):
             )
 
     def test_usage_mentions_config_files(self):
-        for platform in ("computer", "phone"):
-            self.assertIn("config_template.yaml", organize.usage(platform))
+        # Both texts name the live config files. The template is an
+        # implementation detail now mentioned only on the computer.
+        self.assertIn("config.yaml", organize.usage("computer"))
+        self.assertIn("config_template.yaml", organize.usage("computer"))
+        self.assertIn("phone_sync_config.yaml", organize.usage("phone"))
 
     def test_computer_usage_says_phone_config_is_created_on_the_phone(self):
         text = organize.usage("computer")

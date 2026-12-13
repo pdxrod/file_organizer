@@ -557,8 +557,8 @@ computer:
     adb_path: "MAIN_DRIVE/Library/Android/sdk/platform-tools/adb"
     # Directories on the phone to pull (relative to /storage/emulated/0).
     # The phone program puts grace-period-filtered, deduped files into
-    # file_organizer_staging (its handoff folder), so pull from there
-    # rather than the raw folders.
+    # file_organizer_staging, so pull from there rather than the raw
+    # folders.
     phone_source_dirs:
       - "file_organizer_staging"
     # Where push mode places files on the phone (also relative). Use a folder
@@ -569,8 +569,8 @@ computer:
     temp_stage: ".tmp_pull"
     # Android shared-storage root on the phone (Termux: /storage/emulated/0).
     android_base: "/storage/emulated/0"
-    # ── Item 12b: handoff subfolder → computer folder mapping ──────────────
-    # Pulled files KEEP their handoff subfolder structure. Each subfolder is
+    # ── Item 12b: phone subfolder → computer folder mapping ──────────────
+    # Pulled files KEEP their phone folder structure. Each subfolder is
     # mapped to a computer folder like this:
     #   1. longest staging_map prefix below wins (e.g. Music →
     #      MAIN_DRIVE/Entertainment, overriding the default);
@@ -578,7 +578,7 @@ computer:
     #      (e.g. MAIN_DRIVE/Music for the phone's Music folder), files go
     #      there;
     #   3. otherwise files land in MAIN_DRIVE/Downloads (created on
-    #      demand) with the handoff path preserved underneath it.
+    #      demand) with the phone path preserved underneath it.
     staging_map: {}
     #   "Music": "MAIN_DRIVE/Entertainment"
     #   "DCIM/Camera": "MAIN_DRIVE/Pictures/Camera"
@@ -667,19 +667,16 @@ phone:
     # - "/Users/janedoe/Desktop"
     # - "/Users/janedoe/Downloads"
 
-  # ── Target handoff folder ──────────────────────────────────────────────
-  # Files are copied here, preserving relative folder structure.
+  # ── Where the phone puts files for the computer ─────────────────────────
+  # Files the phone finds are copied here first, keeping their folder
+  # structure. './organize auto' on the computer (or './organize pull')
+  # then copies them across by USB or wireless debugging.
   #
-  # On Android: Proton Drive's app has NO continuously-synced local folder, so
-  # files are put in the handoff folder on shared storage and the Mac
-  # collects them later via
-  # phone_pull.sh (USB or wireless debugging) and uploads to Proton Drive.
+  # IMPORTANT: this folder must NOT be inside any source_directories
+  # above (DCIM/Pictures/Documents/Download), or the program would
+  # re-copy its own output every scan.
   #
-  # IMPORTANT: the handoff folder must NOT be inside any source_directories
-  # above (DCIM/Pictures/Documents/Download), or the daemon would re-copy its
-  # own output every scan.
-  #
-  # On macOS (running the daemon on the Mac itself):
+  # On macOS (running the program on the Mac itself):
   #   /Users/YOURNAME/Library/CloudStorage/ProtonDrive-.../misc
   #
   # TIP: Run `./organize find-cloud-drives` to locate your cloud drive
@@ -876,7 +873,7 @@ phone:
 
   # ── Prune stale entries after N days ──────────────────────────────────────
   # If a source file has been deleted for at least this many days, its DB entry
-  # and its handoff copy are removed so deleted files never get backed up.
+  # and its saved copy are removed so deleted files never get backed up.
   prune_max_age_days: 30
 
   # ── Log path ───────────────────────────────────────────────────────────────
