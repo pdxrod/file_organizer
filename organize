@@ -519,8 +519,9 @@ def computer_status(log):
             log("The background program is running.")
             running = True
 
-    if not running:
-        log("organize is not running.")
+    # Nothing running: stay silent. The 'full' run uses this check
+    # quietly, and './organize status' answers with silence when there
+    # is nothing to report — no need to tell the user "it isn't".
     return running
 
 
