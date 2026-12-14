@@ -270,7 +270,6 @@ computer:
     - ".m2"
     - "tmp/cache"
 
-  min_file_size: 1024
   max_file_size: 104857600
   enable_content_analysis: true
   # If set true, this will delete duplicate files. See 'source_folders:' above. Use with care.

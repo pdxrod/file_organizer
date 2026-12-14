@@ -83,7 +83,6 @@ DEFAULTS: Dict[str, Any] = {
         ".stack-work", ".bundle", "vendor", "bundle", "priv/static",
         ".gradle", ".m2", "tmp/cache", ".tmp*",
     ],
-    "min_file_size": 1024,
     "max_file_size": 104857600,  # 100 MB
     "enable_content_analysis": True,
     "enable_duplicate_detection": False,
@@ -467,7 +466,6 @@ class Config:
 
         # Validate numeric ranges
         for field, low, high in [
-            ("min_file_size", 0, 10**9),
             ("max_file_size", 1, 10**12),
             ("scan_interval", 60, 86400 * 30),
             ("max_drive_usage_percent", 50, 100),
