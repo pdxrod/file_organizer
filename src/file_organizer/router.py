@@ -1618,6 +1618,114 @@ class Router:
         return self.run(roots=self.watch_folders, apply=apply,
                         watch_only=True)
 
+    def _decided_homes(self) -> dict:
+        """Index of applied router decisions by (size, base name) for
+        files the router placed in a real category home (not misc).
+
+        The sweep must never undo those placements: when a loose file
+        matches a decision by name and size, the sweep re-homes it to
+        the decided destination (or leaves it alone when an identical
+        copy is already there) instead of parking it in a misc folder.
+        """
+        idx: dict = {}
+        for entry in self.state["entries"].values():
+            if not isinstance(entry, dict):
+                continue
+            if not entry.get("applied") or not entry.get("dest"):
+                continue
+            category = entry.get("category")
+            if not category or category == "misc":
+                continue
+            name = entry.get("name") or \
+                Path(str(entry.get("origin", ""))).name
+            if not name:
+                continue
+            try:
+                size = int(entry.get("size"))
+            except (TypeError, ValueError):
+                continue
+            if size < 0:
+                continue
+            idx.setdefault((size, strip_trailing_counter(name)),
+                           []).append(entry)
+        return idx
+
+    def _sweep_decided(self, p: Path, decided: dict, stats: dict,
+                       apply: bool) -> bool:
+        """Honour an existing router decision for a loose file.
+
+        Returns True when the sweep handled p, so the misc-folder
+        parking logic below must leave it alone: p already sits at its
+        decided home, an identical copy already does, or p was moved to
+        the decided home.
+        """
+        exact = self.state["entries"].get(str(p))
+        if isinstance(exact, dict):
+            category = exact.get("category")
+            if category and category != "misc":
+                dest = exact.get("dest")
+                if exact.get("applied") and dest:
+                    if Path(dest) == p:
+                        stats["kept_home"] += 1
+                        stats["skips"].append(
+                            f"{p} (already at its router home)")
+                        return True
+                else:
+                    # The main pass owns this exact file and will apply
+                    # the decision itself — parking it here would yank
+                    # it out from under the router.
+                    stats["left_for_router"] += 1
+                    stats["skips"].append(
+                        f"{p} (router decision pending)")
+                    return True
+
+        try:
+            size = p.stat().st_size
+        except OSError:
+            return False
+        for entry in decided.get((size, strip_trailing_counter(p.name)),
+                                 ()):
+            dest = Path(entry["dest"])
+            if dest == p:
+                stats["kept_home"] += 1
+                stats["skips"].append(
+                    f"{p} (already at its router home)")
+                return True
+            if dest.exists():
+                try:
+                    if dest.stat().st_size == size:
+                        # An identical copy already lives at the decided
+                        # home (e.g. re-materialised by a sync) — the
+                        # sweep must not park a duplicate in misc.
+                        stats["kept_home"] += 1
+                        stats["skips"].append(
+                            f"{p} (copy already at {dest})")
+                        return True
+                except OSError:
+                    pass
+            stats["eligible"] += 1
+            target = dest
+            if target.exists():
+                target = dest.parent / next_free_name(dest.parent,
+                                                      dest.name)
+            if not apply:
+                stats["moves"].append(f"{p} -> {target}")
+            else:
+                try:
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    os.replace(str(p), str(target))
+                    stats["rehomed"] += 1
+                    stats["moves"].append(f"{p} -> {target}")
+                    logger.info("router misc: rehomed to router "
+                                "home %s -> %s", p, target)
+                except OSError as e:
+                    logger.error(
+                        "router misc: rehome %s -> %s failed: %s",
+                        p, target, e)
+                    stats["skipped"] += 1
+            return True
+        return False
+
     def misc_pass(self, apply: bool = False) -> dict:
         """Sweep loose files into the configured router.misc_folders.
 
@@ -1631,9 +1739,16 @@ class Router:
         (no kinds and no patterns). Idempotent: a file already inside
         its matching misc folder stays. Safe: nothing moves unless
         apply=True.
+
+        The sweep never undoes a router decision: a loose file the
+        router already placed at its category home stays there, and a
+        stray copy of a decided file is re-homed to the decided
+        destination (or left alone when an identical copy is already
+        there) instead of being parked in a misc folder.
         """
         stats = {"scanned": 0, "eligible": 0, "moved": 0,
-                 "skipped": 0, "moves": []}
+                 "rehomed": 0, "kept_home": 0, "left_for_router": 0,
+                 "skipped": 0, "moves": [], "skips": []}
         if not self.misc_folders:
             logger.info("router misc: no misc_folders configured — set "
                         "router.misc_folders in config.yaml")
@@ -1641,6 +1756,8 @@ class Router:
         movers = [m for m in self.misc_folders if not m["catch_all"]]
         if not movers:
             return stats
+
+        decided = self._decided_homes()
 
         sources = {m["folder"] for m in self.misc_folders}
         for target in self.targets.values():
@@ -1671,6 +1788,8 @@ class Router:
                     continue
                 stats["scanned"] += 1
                 if _suffix(p.name) in _IN_PROGRESS_SUFFIXES:
+                    continue
+                if self._sweep_decided(p, decided, stats, apply):
                     continue
                 dest = self._misc_dest(p)
                 if dest is None or dest == p.parent:

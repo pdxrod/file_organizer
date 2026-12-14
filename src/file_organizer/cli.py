@@ -697,7 +697,7 @@ def main(argv=None):
                   "router.misc_folders in config.yaml)")
         stats = router.misc_pass(apply=real_mode)
         print(f"Scanned {stats['scanned']} loose file(s); "
-              f"{stats['eligible']} matched a misc folder.")
+              f"{stats['eligible']} will be handled.")
         if stats["moves"]:
             verb = "Moved" if real_mode else "Would move"
             print(f"\n{verb} {len(stats['moves'])} file(s):")
@@ -708,6 +708,14 @@ def main(argv=None):
         else:
             print("\nNo moves planned — nothing matched the misc "
                   "folders' kinds or patterns.")
+        if stats["kept_home"] or stats["left_for_router"]:
+            print(f"\nLeft alone: {stats['kept_home']} already at their "
+                  f"router home; {stats['left_for_router']} still with "
+                  "the router.")
+            for line in stats["skips"][:20]:
+                print(f"  {line}")
+            if len(stats["skips"]) > 20:
+                print(f"  … and {len(stats['skips']) - 20} more")
         if not real_mode:
             print("\nNothing was moved — this is just a plan.")
             print("Run './organize misc-sweep-real' to apply.")
@@ -771,6 +779,10 @@ def main(argv=None):
             print(f"    {line}")
         if len(ms["moves"]) > 40:
             print(f"    … and {len(ms['moves']) - 40} more")
+        if ms["kept_home"] or ms["left_for_router"]:
+            print(f"    left alone: {ms['kept_home']} already at their "
+                  f"router home; {ms['left_for_router']} still with the "
+                  "router")
 
         proton_music = Path(
             config._resolve_path("PROTON_DRIVE/Music")).expanduser()

@@ -205,6 +205,90 @@ class MiscPassTests(unittest.TestCase):
         # In-progress downloads are skipped.
         self.assertTrue((self.tmp / "misc" / "downloading.crdownload").exists())
 
+    def _seed_decision(self, name, size, category, dest):
+        """A state entry for a file the router already moved to its
+        category home (applied), keyed by its inbox origin."""
+        self.router.state["entries"][
+            str(self.tmp / "misc" / name)] = {
+            "name": name,
+            "origin": str(self.tmp / "misc" / name),
+            "size": size,
+            "mtime_ns": 0,
+            "category": category,
+            "confidence": 0.9,
+            "source": "content",
+            "reason": "test decision",
+            "decided_at": 0.0,
+            "status": "moved",
+            "applied": True,
+            "dest": str(dest),
+            "year": None,
+        }
+
+    def test_router_home_decision_keeps_file_in_dev(self):
+        # The router placed dev/torch.html there (development) — the
+        # sweep must not yank it into dev/misc.
+        p = self.tmp / "dev" / "torch.html"
+        self._seed_decision("torch.html", p.stat().st_size,
+                            "development", p)
+        stats = self.router.misc_pass(apply=True)
+        self.assertTrue(p.exists())
+        self.assertFalse((self.tmp / "dev" / "misc" / "torch.html").exists())
+        self.assertEqual(stats["kept_home"], 1)
+        self.assertEqual(stats["moved"], 3)
+
+    def test_decided_copy_already_at_home_is_not_parked(self):
+        # notes.rst.txt in dev is a duplicate of a copy the router
+        # placed at dev/ml — the sweep leaves it alone instead of
+        # parking it in dev/misc.
+        home = self.tmp / "dev" / "ml"
+        home.mkdir()
+        (home / "notes.rst.txt").write_text("notes")
+        p = self.tmp / "dev" / "notes.rst.txt"
+        self._seed_decision("notes.rst.txt", p.stat().st_size, "ml",
+                            home / "notes.rst.txt")
+        stats = self.router.misc_pass(apply=True)
+        self.assertTrue(p.exists())
+        self.assertFalse((self.tmp / "dev" / "misc" / "notes.rst.txt")
+                         .exists())
+        self.assertEqual(stats["kept_home"], 1)
+        self.assertEqual(stats["moved"], 3)
+
+    def test_decided_file_without_home_copy_is_rehomed(self):
+        # The decided home (dev/ml/torch.html) no longer has the copy —
+        # the sweep re-homes the loose file there instead of parking it
+        # in dev/misc.
+        home = self.tmp / "dev" / "ml"
+        home.mkdir()
+        p = self.tmp / "dev" / "torch.html"
+        self._seed_decision("torch.html", p.stat().st_size, "ml",
+                            home / "torch.html")
+        stats = self.router.misc_pass(apply=True)
+        self.assertFalse(p.exists())
+        self.assertTrue((home / "torch.html").exists())
+        self.assertEqual(stats["rehomed"], 1)
+        self.assertEqual(stats["moved"], 3)
+
+    def test_plan_mode_lists_rehome_and_skips(self):
+        home = self.tmp / "dev" / "ml"
+        home.mkdir()
+        (home / "notes.rst.txt").write_text("notes")
+        notes = self.tmp / "dev" / "notes.rst.txt"
+        torch = self.tmp / "dev" / "torch.html"
+        self._seed_decision("notes.rst.txt", notes.stat().st_size,
+                            "ml", home / "notes.rst.txt")
+        self._seed_decision("torch.html", torch.stat().st_size,
+                            "ml", home / "torch.html")
+        stats = self.router.misc_pass(apply=False)
+        self.assertTrue(notes.exists())
+        self.assertTrue(torch.exists())
+        # macOS tmp paths may print as /private/var/… while the seeded
+        # dest keeps the /var/… spelling — compare the destination tail.
+        self.assertTrue(any(m.endswith(f"-> {home / 'torch.html'}")
+                            for m in stats["moves"]))
+        self.assertEqual(stats["kept_home"], 1)
+        self.assertTrue(any("copy already at" in s for s in stats["skips"]))
+
     def test_apply_is_idempotent(self):
         self.router.misc_pass(apply=True)
         stats = self.router.misc_pass(apply=True)
