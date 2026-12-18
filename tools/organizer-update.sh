@@ -126,6 +126,16 @@ else
     say "${YELLOW}Cleanup was a DRY RUN. Re-run with --apply to perform it.${NC}"
 fi
 
+# ── 4b. second-pass junk sweep ────────────────────────────────────────
+step "4b/6  Second-pass junk sweep (docs leftovers, browser files)"
+python3 tools/cleanup_pass2.py "$HOME/misc" "$HOME/dev/misc" "$HOME/dev/ml" "$HOME/dev" 2>/dev/null | tail -6
+if [ "$APPLY" = 1 ]; then
+    python3 tools/cleanup_pass2.py "$HOME/misc" "$HOME/dev/misc" "$HOME/dev/ml" "$HOME/dev" --apply
+    say "${GREEN}Second-pass junk swept.${NC}"
+else
+    say "${YELLOW}Second pass was a DRY RUN. Re-run with --apply to perform it.${NC}"
+fi
+
 # ── 5. edit-conflict fixer ─────────────────────────────────────────────
 step "5/6  Resolving '# Edit conflict' names"
 python3 tools/fix_edit_conflicts.py "$HOME/dev" "$HOME/misc" "$HOME/pol" 2>/dev/null | tail -6
