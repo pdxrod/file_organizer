@@ -101,7 +101,7 @@ fi
 
 # ── 3. rebuild the binary ──────────────────────────────────────────────
 step "3/6  Rebuilding ./organize"
-if [ -x packaging/build_macos.sh ]; then
+if [ -f packaging/build_macos.sh ]; then
     bash packaging/build_macos.sh
     for old in "$ORGDIR".pre-*; do
         [ -d "$old" ] || continue
