@@ -64,9 +64,8 @@ folder sync). The phone program runs on **Android via Termux**, or on macOS.
 
 The **only program you run is `./organize`** at the top of this folder
 (item 12). It detects whether it is on a phone or a computer and does the
-right thing; everything else lives in `src/` so you are never tempted to
-run it directly. Run it with no arguments and it tells you what it does and
-which commands to use.
+right thing; everything else lives in `src/`. Run it with no arguments 
+and it tells you what it does and which commands to use: `./organize`
 
 ```bash
 ./organize              # prints what it does + the commands for THIS device
