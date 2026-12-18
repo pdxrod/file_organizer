@@ -1132,8 +1132,10 @@ def apply_rename(filepath: Path, new_name: str) -> Path:
     Friendly rules for the interactive 'organize rename' command:
     - Empty/whitespace input → ValueError (the caller treats it as "keep").
     - Names containing path separators, or "." / "..", are refused.
-    - No extension in new_name → the old extension is appended, so
-      renaming bank.jpeg to "bank-statement" gives bank-statement.jpeg.
+    - A missing or different extension is fixed with the file's own:
+      bank.jpeg + "bank-statement" gives bank-statement.jpeg, and
+      bank.jpeg + "scan.pdf" gives scan.pdf.jpeg. A matching extension
+      (case-insensitive) is kept exactly as typed.
     - Never overwrite: an existing target is refused with ValueError.
 
     Returns the new Path on success.
@@ -1144,9 +1146,12 @@ def apply_rename(filepath: Path, new_name: str) -> Path:
     if new_name in (".", "..") or "/" in new_name or "\\" in new_name:
         raise ValueError(f"'{new_name}' is not a plain file name")
     old_suffix = filepath.suffix
-    if old_suffix and not Path(new_name).suffix:
-        # A stray trailing dot left after clearing the prefill must not
-        # produce 'notes..jpg' — strip it before appending.
+    if old_suffix and not new_name.lower().endswith(old_suffix.lower()):
+        # Missing extension, or a different one: append the file's own
+        # extension to the end (20261114_jensen_h -> ..._h.jpg;
+        # 20261114_jensen_h.png -> ..._h.png.jpg). A stray trailing dot
+        # left after clearing the prefill must not produce 'notes..jpg' —
+        # strip it before appending.
         new_name = new_name.rstrip(".") + old_suffix
     target = filepath.parent / new_name
     if target.exists():
@@ -1232,8 +1237,8 @@ def rename_held_interactive(
 
     For each held file the user is prompted:
         name: BBl-Screenshot-1788321667280.jpeg new name (d for delete, x for stop):
-    - Type a new name and press Enter to rename (no extension keeps the
-      old one).
+    - Type a new name and press Enter to rename (a missing or wrong
+      extension gets the file's own extension appended).
     - Press Enter to keep the old name.
     - Type 'd' and press Enter to delete the file.
     - Type 'x' and press Enter to stop renaming; the remaining files are

@@ -17,9 +17,12 @@ Behaviour mirrors the old script's pull:
     a same-named folder under MAIN_DRIVE, then misc)
   - never overwrites: identical content is skipped, a different file
     lands as name_1.ext etc.
-  - tracks last-seen mtimes in a state file so unchanged files are not
-    re-copied — but a file whose local copy was deleted after being
-    pulled is pulled again (the state alone never loses a phone file)
+  - honours phone_pull.include_extensions / exclude_extensions — files
+    whose extension is filtered out are never copied off the phone
+  - tracks pulled files in a state file (path + mtime): a file that was
+    already pulled is never pulled again, even when its local copy was
+    later moved, renamed or deleted — only new or changed phone files
+    are copied
 
 Usage:  python3 -m file_organizer.phone_pull [--quiet] [--config PATH]
 """
@@ -85,6 +88,10 @@ class Puller:
         self.local_stage = Path(local_stage)
         self.hold = bool(pp.get("hold_app_generated_names", True))
         self.normalise = bool(pp.get("normalise_leading_dates", True))
+        inc = [str(e).strip().lower() for e in pp.get("include_extensions") or []]
+        self.include_ext = {e if e.startswith(".") else f".{e}" for e in inc if e}
+        exc = [str(e).strip().lower() for e in pp.get("exclude_extensions") or []]
+        self.exclude_ext = {e if e.startswith(".") else f".{e}" for e in exc if e}
         self.staging_map = resolve_staging_map(
             pp.get("staging_map") or {}, drives
         )
@@ -223,7 +230,7 @@ class Puller:
                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                 )
                 assert proc.stdout is not None
-                counters = {"copied": 0, "skipped": 0, "held": 0}
+                counters = {"copied": 0, "skipped": 0, "held": 0, "filtered": 0}
 
                 def _stream():
                     # Members are processed INSIDE the stream loop: a
@@ -263,12 +270,13 @@ class Puller:
                 copied = counters["copied"]
                 skipped = counters["skipped"]
                 held = counters["held"]
+                filtered = counters["filtered"]
         except (OSError, tarfile.TarError) as exc:
             self._warn(f"pull failed for {serial}: {exc}")
             return False
         self._save_state()
         self._info(f"Pull complete for {model}: copied={copied} "
-                   f"skipped={skipped} held={held}")
+                   f"skipped={skipped} held={held} filtered={filtered}")
         return True
 
     def _place(self, serial, member, tar, tmp, name) -> str:
@@ -279,6 +287,11 @@ class Puller:
             rel_dir = ""
         if self.hold and is_app_generated(fname):
             return "held"
+        low = fname.lower()
+        if self.include_ext and not any(low.endswith(e) for e in self.include_ext):
+            return "filtered"
+        if any(low.endswith(e) for e in self.exclude_ext):
+            return "filtered"
         dest_fname = fname
         if self.normalise:
             dest_fname = normalise_leading_date(dest_fname)
@@ -293,11 +306,12 @@ class Puller:
             dest_dir = dest_dir / remainder
         dest = dest_dir / dest_fname
 
-        # The state alone does not prove the copy still exists here: a
-        # pulled file that was later deleted locally (dedupe, the
-        # router's duplicate removal, tidy, or the user) must be pulled
-        # again instead of being skipped forever.
-        if self.state.get(key) == member.mtime and dest.exists():
+        # Pull each phone file version exactly once: a recorded
+        # (path, mtime) pair means this file was already pulled, even
+        # when its local copy was later moved, renamed or deleted (the
+        # organizer's router and tidy move files around — re-pulling
+        # would just recreate duplicates).
+        if self.state.get(key) == member.mtime:
             return "skipped"
 
         dest_dir.mkdir(parents=True, exist_ok=True)

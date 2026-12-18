@@ -50,11 +50,34 @@ class ApplyRenameTests(unittest.TestCase):
         new = apply_rename(p, "notes.")
         self.assertEqual(new.name, "notes.jpeg")
 
-    def test_explicit_extension_wins(self):
+    def test_wrong_extension_gets_the_files_own_appended(self):
+        # The owner's rule: a different typed extension is kept as part
+        # of the name and the file's real extension goes on the end —
+        # shot.jpeg + 'scan.pdf' -> scan.pdf.jpeg.
         p = self._file("shot.jpeg")
         new = apply_rename(p, "scan.pdf")
-        self.assertEqual(new.name, "scan.pdf")
+        self.assertEqual(new.name, "scan.pdf.jpeg")
         self.assertTrue(new.exists())
+        self.assertFalse(p.exists())
+
+    def test_wrong_extension_screenshot_example(self):
+        # Screenshot_20261114_666_X.jpg + '20261114_jensen_h.png'
+        # -> 20261114_jensen_h.png.jpg.
+        p = self._file("Screenshot_20261114_666_X.jpg")
+        new = apply_rename(p, "20261114_jensen_h.png")
+        self.assertEqual(new.name, "20261114_jensen_h.png.jpg")
+
+    def test_matching_extension_kept_as_typed(self):
+        # Screenshot_20261114_666_X.jpg + '20261114_jensen_h.jpg' stays
+        # exactly as typed — no double extension.
+        p = self._file("Screenshot_20261114_666_X.jpg")
+        new = apply_rename(p, "20261114_jensen_h.jpg")
+        self.assertEqual(new.name, "20261114_jensen_h.jpg")
+
+    def test_matching_extension_case_insensitive(self):
+        p = self._file("Screenshot_20261114_666_X.jpg")
+        new = apply_rename(p, "20261114_jensen_h.JPG")
+        self.assertEqual(new.name, "20261114_jensen_h.JPG")
 
     def test_empty_name_raises(self):
         p = self._file("shot.jpeg")

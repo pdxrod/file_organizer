@@ -7,6 +7,7 @@ normalise), staging-map placement, state tracking and the second-run
 skip.
 """
 
+import json
 import os
 import sys
 import tarfile
@@ -97,9 +98,9 @@ class PullerTests(unittest.TestCase):
                  / "2026114_foo_baz.jpg").read_bytes()
         self.assertEqual(before, after)
 
-    def test_local_copy_deleted_after_pull_is_pulled_again(self):
-        """A pulled file deleted locally (e.g. by dedupe) must come back
-        on the next pull — the state must never lose a phone file."""
+    def test_local_copy_deleted_after_pull_is_not_pulled_again(self):
+        """Each phone file version is pulled exactly once: deleting the
+        local copy must not make the puller fetch it again."""
         puller = Puller(self.cfg, quiet=True)
         self.assertTrue(puller.pull_all())
         target = (self.main / "misc" / "DCIM" / "Camera"
@@ -107,7 +108,33 @@ class PullerTests(unittest.TestCase):
         self.assertTrue(target.is_file())
         target.unlink()
         self.assertTrue(puller.pull_all())
-        self.assertTrue(target.is_file())
+        self.assertFalse(target.exists())
+
+    def test_extension_filters_skip_junk(self):
+        # html/js/extensionless junk in the phone's staging must not be
+        # copied: include_extensions limits what is pulled and
+        # exclude_extensions removes stragglers like *.rst.txt.
+        junk_adb = self.tmp / "fakeadb_junk"
+        junk_adb.write_text(FAKE_ADB.replace(
+            '("DCIM/Camera/20261111_celtic.png", b"ready-png"),',
+            '("DCIM/Camera/20261111_celtic.png", b"ready-png"),\n'
+            '            ("torch/jquery_1.js", b"js"),\n'
+            '            ("torch/torch.rst.txt", b"docs"),\n'
+            '            ("001207c29d34d15e_0", b"junk"),'
+        ))
+        os.chmod(str(junk_adb), 0o755)
+        cfg = json.loads(json.dumps(self.cfg))
+        cfg["phone_pull"]["adb_path"] = str(junk_adb)
+        cfg["phone_pull"]["include_extensions"] = [".jpg", ".png"]
+        cfg["phone_pull"]["exclude_extensions"] = [".rst.txt"]
+        puller = Puller(cfg, quiet=True)
+        self.assertTrue(puller.pull_all())
+        misc = self.main / "misc"
+        self.assertTrue(
+            (misc / "DCIM" / "Camera" / "20261111_celtic.png").is_file()
+        )
+        self.assertFalse((misc / "torch").exists())
+        self.assertFalse((misc / "001207c29d34d15e_0").exists())
 
 
 if __name__ == "__main__":
