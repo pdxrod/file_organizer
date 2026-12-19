@@ -132,8 +132,10 @@ PHONE_COMMANDS = {
 # (`scan-once` is deliberately NOT phone-only — it is also a valid
 # computer flag.)
 COMPUTER_LIFECYCLE = ("start", "stop", "restart", "status", "log", "clean",
-                     "gui", "web", "pull", "push", "list", "setup")
-PHONE_LIFECYCLE = ("start", "stop", "restart", "status", "log", "setup")
+                     "gui", "web", "pull", "push", "list", "setup",
+                     "update", "update-real")
+PHONE_LIFECYCLE = ("start", "stop", "restart", "status", "log", "setup",
+                   "update", "update-real")
 
 # Exists only on the computer — a phone running it gets an explanation.
 COMPUTER_ONLY_COMMANDS = frozenset(
@@ -316,6 +318,26 @@ def bare_run_action(platform, config_path=None):
     from file_organizer.phone_config_editor import needs_phone_editor
     target = config_path or phone_config_path()
     return "config" if needs_phone_editor(target) else "usage"
+
+
+def run_update_cmd(platform, argv, log):
+    """'organize update' / 'organize update-real' — the same job the old
+    tools/organizer-update.sh did (git pull + lockdown + junk sweep),
+    on the phone or the computer. Dry run unless update-real/--apply."""
+    apply = False
+    for a in argv:
+        if a.lstrip("-").lower() in ("apply", "update-real", "real"):
+            apply = True
+    orgdir = HERE
+    if platform == "computer" and not (orgdir / ".git").is_dir():
+        # Installed app folder? Prefer the source checkout that update
+        # can actually git-pull and rebuild.
+        alt = Path.home() / "dev" / "file_organizer"
+        if (alt / ".git").is_dir():
+            orgdir = alt
+    _insert_src_path()
+    from file_organizer.update import run_update
+    return run_update(orgdir, apply=apply, log=log, platform=platform)
 
 
 def computer_pid_log():
@@ -1311,6 +1333,9 @@ def usage(platform):
             "  ./organize tidy-real     do it",
             "  ./organize setup         first-time setup",
             "  ./organize config        change your settings, step by step",
+            "  ./organize update        ★ plan an update: git pull + config",
+            "                             lockdown + flood-junk sweep plan",
+            "  ./organize update-real   do it (quarantines the junk)",
             "  ./organize gui           desktop app",
             "  ./organize web           in your browser",
             "  ./organize pull|push|list  phone sync over USB (needs adb)",
@@ -1363,6 +1388,11 @@ def usage(platform):
             "  ./organize make-config",
             "      create the config from the",
             "      template (no questions)",
+            "  ./organize update   ★ git pull + junk sweep",
+            "      plan (dry run). Staging and",
+            "      Proton copies skip junk files",
+            "      like torch docs and hash names.",
+            "  ./organize update-real   do it",
             "  ./organize rename   rename held files",
             "      one by one (d deletes, x stops)",
             "",
@@ -1623,6 +1653,8 @@ def main(argv=None):
     if handled == "setup":
         (computer_setup if platform == "computer" else phone_setup)(log)
         return 0
+    if handled in ("update", "update-real"):
+        return run_update_cmd(platform, mapped, log)
     if handled == "clean":
         computer_clean(log)
         return 0

@@ -54,6 +54,36 @@ except ImportError:  # pragma: no cover - standalone script execution
         plan_underscore_duplicates, next_free_name, normalize_copy_counter, \
         find_same_content_copy
 
+try:
+    from .junk_names import is_junk_name, JUNK_DIR_NAMES
+except ImportError:  # pragma: no cover - standalone phone_sync.py
+    import re as _junk_re
+    _JUNK_NAME_RES = (
+        _junk_re.compile(r"^[0-9a-f]{12,}_\d+$"),
+        _junk_re.compile(r"^.*\.rst(?:_\d+)?\.txt$"),
+        _junk_re.compile(r"^.*\.rst(?:_\d+)?\.html$"),
+        _junk_re.compile(r"^torch\..*\.html$", _junk_re.I),
+        _junk_re.compile(r"^FXE\d+_.*\.(html|txt)$"),
+        _junk_re.compile(
+            r".*\(# Edit conflict \d{4}-\d{2}-\d{2} [A-Za-z0-9]{6,12} #\).*"
+        ),
+        _junk_re.compile(r"^events.*\.jsonl$"),
+        _junk_re.compile(r"^.*\.ldb$"),
+        _junk_re.compile(r"^LOG.*\.old$"),
+        _junk_re.compile(r"^.*\.database_uuid$"),
+        _junk_re.compile(r"^(_\d+)?\.nomedia$"),
+        _junk_re.compile(r"^(_\d+)?\.pull_list$"),
+        _junk_re.compile(r"^CURRENT(_\d+)?$"),
+        _junk_re.compile(r"^Cookies.*$"),
+        _junk_re.compile(r"^LOCK(_\d+)?$"),
+    )
+    JUNK_DIR_NAMES = frozenset(
+        {"_sources", "_modules", "_static", "_images", "generated"}
+    )
+
+    def is_junk_name(name: str) -> bool:
+        return any(rx.match(name) for rx in _JUNK_NAME_RES)
+
 # App-generated name gate + leading-date normalisation (item 13).
 try:
     from .filename_rules import is_app_generated, normalise_leading_date, \
@@ -1074,6 +1104,10 @@ def scan_sources(
             # exclude_folder_names is exact-name matching.
             kept = []
             for d in dirnames:
+                if d in JUNK_DIR_NAMES:
+                    # Sphinx build folders (_sources, generated, …) are
+                    # flood junk — never copied off the phone.
+                    continue
                 lower_d = d.lower()
                 if any(pat.lower() in lower_d for pat in exclude_patterns):
                     continue
@@ -1104,6 +1138,12 @@ def scan_sources(
 
                 # Regular file check
                 if not os.path.isfile(os.path.join(dirpath_str, fname)):
+                    continue
+
+                # Flood junk (torch docs, hash names, sync-conflict
+                # stamps, …) is never copied to Proton Drive or staging,
+                # whatever the extension filters say.
+                if is_junk_name(fname):
                     continue
 
                 # Extension filters

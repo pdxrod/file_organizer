@@ -104,6 +104,9 @@ and it tells you what it does and which commands to use: `./organize`
 ./organize rename-real  # actually rename them
 ./organize gui          # desktop app
 ./organize web          # web UI
+./organize update       # plan an update: git pull + config lockdown +
+                        # flood-junk sweep (dry run, nothing changes)
+./organize update-real  # do it — quarantines the junk
 ./organize pull         # pull phone files over USB (adb)
 ./organize push         # push to the phone over USB
 ./organize list         # list connected phones
@@ -113,11 +116,19 @@ and it tells you what it does and which commands to use: `./organize`
 ./organize stats        # sync database statistics
 ./organize find-cloud-drives  # locate your cloud drive folders
 ./organize make-config  # create phone_sync_config.yaml
+./organize update       # plan: git pull + sweep flood junk out of
+                        # file_organizer_staging (dry run)
+./organize update-real  # do it
 ./organize rename       # rename held files, one by one (d deletes, x stops)
 ```
 
 The old names `src/manage_organizer.sh` and `src/manage_phone.sh` still work
-— they are now thin forwards to `organize`.
+— they are now thin forwards to `organize`. So is
+`tools/organizer-update.sh`: it just runs `./organize update`.
+
+Flags and commands are case-insensitive and dashes are optional —
+`organize auto`, `organize AUTO`, `organize --auto`, `organize -Auto` and
+`organize update-real --apply` all mean the same things.
 
 ---
 
@@ -617,6 +628,7 @@ A shared never-copy list lives in the config (both sections). Highlights:
 | Environments | `.venv`, `venv`, `node_modules` | Never synced — recreate from lock files |
 | Build output | `__pycache__`, `dist`, `build`, `.gradle` | Never synced |
 | Junk files | `.DS_Store`, `*.pyc`, `*.log`, `*.crypt14`, `.Spotlight-V100` | Never synced |
+| Flood junk (hard-filtered) | `*.rst.txt` / `*.rst_1.txt` PyTorch-docs copies, `torch.*.html`, `FXE*.html`, `001207c29d34d15e_0` hash names, `(# Edit conflict 2026-11-19 AbC123x #)` stamps, `events*.jsonl`, `*.ldb`, `LOG*.old`, `*.database_uuid`, `.nomedia`, `.pull_list` | Never copied off the phone or into Proton Drive — `./organize update` sweeps them into quarantine (`MOVES.tsv` log, nothing deleted) |
 
 These safety defaults are always in force — your config can only **add** to
 them, never remove them.

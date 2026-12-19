@@ -80,7 +80,8 @@ COMPUTER_PASSTHROUGH = (
 )
 
 COMPUTER_LIFECYCLE = ("start", "stop", "restart", "status", "log", "clean",
-                      "gui", "web", "pull", "push", "list", "setup", "config")
+                      "gui", "web", "pull", "push", "list", "setup", "config",
+                      "update", "update-real")
 
 # Subcommands that exist only on the phone — explained instead of leaking
 # the CLI's 'unrecognized arguments' error.
@@ -527,6 +528,23 @@ def computer_web(log):
 
 # ── phone over USB (adb) ───────────────────────────────────────────────────
 
+def computer_update(log, argv):
+    """'organize update' / 'organize update-real' — git pull + config
+    lockdown + flood-junk sweep (dry run unless update-real/--apply).
+    From the packaged app there is usually no git checkout, so update
+    uses ~/dev/file_organizer when it is a clone, else the app folder."""
+    apply = False
+    for a in argv:
+        if a.lstrip("-").lower() in ("apply", "update-real", "real"):
+            apply = True
+    orgdir = HERE
+    alt = Path.home() / "dev" / "file_organizer"
+    if (alt / ".git").is_dir():
+        orgdir = alt
+    from file_organizer.update import run_update
+    return run_update(orgdir, apply=apply, log=log, platform="computer")
+
+
 def computer_pull_push_list(log, argv):
     """'pull' runs the in-process Python puller; 'push'/'list' delegate to
     phone_pull.sh (needs bash — Git Bash on Windows)."""
@@ -672,6 +690,9 @@ def usage():
         "  organize tidy          plan the full tidy-up: names, year folders,",
         "                              tidy, misc sweep, Music backup",
         "  organize tidy-real     do it",
+        "  organize update        ★ plan an update: git pull + config",
+        "                             lockdown + flood-junk sweep plan",
+        "  organize update-real   do it (quarantines the junk)",
         "  organize setup         first-time setup (config + report)",
         "  organize config        change config.yaml section by section —",
         "                           a guided editor: Enter keeps a value, e",
@@ -767,6 +788,8 @@ def main(argv=None):
     if handled == "setup":
         computer_setup(log)
         return 0
+    if handled in ("update", "update-real"):
+        return computer_update(log, mapped)
     if handled == "clean":
         computer_clean(log)
         return 0

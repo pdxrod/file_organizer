@@ -46,6 +46,7 @@ from file_organizer.filename_rules import (
     is_app_generated,
     normalise_leading_date,
 )
+from file_organizer.junk_names import is_junk_name
 from file_organizer.rename_family import normalize_copy_counter
 
 ADB_TIMEOUT = 20        # quick adb commands
@@ -287,6 +288,11 @@ class Puller:
             rel_dir = ""
         if self.hold and is_app_generated(fname):
             return "held"
+        if is_junk_name(fname):
+            # Flood junk (torch docs, hash names, sync-conflict stamps, …)
+            # is never pulled off the phone, whatever the extension filters
+            # say.
+            return "filtered"
         low = fname.lower()
         if self.include_ext and not any(low.endswith(e) for e in self.include_ext):
             return "filtered"
