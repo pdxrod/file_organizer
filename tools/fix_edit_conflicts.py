@@ -172,12 +172,13 @@ def main():
             except OSError:
                 pass
             if clash is not None:
-                fb = fallback_of(p.name) or canon_name
-                rows.append(("FALLBACK", p, fb,
+                fb = fallback_of(stamped[0].name) or canon_name
+                rows.append(("FALLBACK", stamped[0], fb,
                              f"case-insensitive clash with {clash.name}"))
                 need_review += 1
             elif len(stamped) == 1:
-                rows.append(("RENAME", p, canon_name, "canonical name is free"))
+                rows.append(("RENAME", stamped[0], canon_name,
+                             "canonical name is free"))
             else:
                 # Several stamped variants, no canonical: keep the first,
                 # trash the rest if identical to it, fallback-name if different.

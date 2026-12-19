@@ -5,14 +5,15 @@ Removes the leftovers the first misc_cleanup pass didn't cover — the
 PyTorch-docs files and phone-app internals the router scattered around,
 locally and in Proton Drive:
 
-  - *.rst.txt (Sphinx source copies of the PyTorch docs) and the
-    matching *.html / *.rst.html pages
+  - *.rst.txt / *.rst_N.txt (Sphinx source copies of the PyTorch docs)
+    and the matching *.html / *.rst.html pages
   - pages whose names appear in --inventory DIR (a known docs mirror,
     e.g. ~/quarantine-*/staging-mirror/torch)
   - torch.*.html and FXE0007_... docs pages
   - events*.jsonl, *.ldb, LOG*.old, *.database_uuid, _*.database_uuid,
     .nomedia, .pull_list, CURRENT*, Cookies* (phone app internals)
-  - hash-named files like 001207c29d34d15e_0
+  - hash-named files like 001207c29d34d15e_0 (any depth)
+  - *_N.ext twins of known inventory names (any depth)
   - Sphinx build folders: _sources, _modules, _static, _images, generated
 
 Safety rules:
@@ -21,11 +22,13 @@ Safety rules:
   - symlinks are never touched
   - anything inside a git repository, the file_organizer project,
     venvs, node_modules, site-packages, Library, or the quarantine
-    itself is skipped
+    itself is skipped (unless --force is passed: then the roots you
+    name are scanned anyway — use it only for deliberately targeted
+    folders such as the organizer's own organized/ output tree)
   - default is a DRY RUN; pass --apply to perform the moves
 
 Usage:
-  python3 cleanup_pass2.py [ROOT ...] [--apply]
+  python3 cleanup_pass2.py [ROOT ...] [--apply] [--force]
   python3 cleanup_pass2.py --inventory DIR [--audio] [--maxdepth N] ROOT...
 """
 
@@ -38,7 +41,7 @@ import time
 from pathlib import Path
 
 HASH_RE = re.compile(r"^[0-9a-f]{12,}_\d+$")
-RST_TXT_RE = re.compile(r"^(.*)\.rst\.txt$")
+RST_TXT_RE = re.compile(r"^(.*)\.rst(?:_\d+)?\.txt$")
 RST_HTML_RE = re.compile(r"^(.*)\.rst(?:_\d+)?\.html$")
 TORCH_HTML_RE = re.compile(r"^torch\..*\.html$", re.I)
 FXE_RE = re.compile(r"^FXE\d+_.*\.(html|txt)$")
@@ -72,7 +75,7 @@ DEPTH0_RES = [
     re.compile(r"^HTACCESS(_\d+)?$"),
     re.compile(r"^index(_\d+)?(\.html)?$"),
     re.compile(r"^the-real-index(_\d+)?$"),
-    re.compile(r"^[A-Za-z0-9]{8,}(_\d+)?\.html$"),  # Dfo7eeCqSpU_1.html
+    re.compile(r"^[A-Za-z0-9]*[0-9][A-Za-z0-9]{6,}(_\d+)?\.html$"),  # Dfo7eeCqSpU_1.html
 ]
 INV_SUFFIX_RE = re.compile(r"^(.+)_\d+(\.[^.]+)$")
 SPHINX_DIRS = {"_sources", "_modules", "_static", "_images"}
@@ -119,7 +122,7 @@ def load_inventory(inv: Path) -> set:
     return names
 
 
-def collect(roots, maxdepth, inventory: set, audio: bool):
+def collect(roots, maxdepth, inventory: set, audio: bool, force: bool = False):
     """Return (file_actions, dir_actions): lists of (src, kind)."""
     files = []   # (path, kind)
     dirs = []    # (path, kind)
@@ -132,10 +135,10 @@ def collect(roots, maxdepth, inventory: set, audio: bool):
             continue
         for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
             rel = Path(dirpath)
-            if skip_path(rel):
+            if not force and skip_path(rel):
                 dirnames[:] = []
                 continue
-            if root != rel and in_git(rel):
+            if not force and root != rel and in_git(rel):
                 dirnames[:] = []
                 continue
             depth = len(rel.relative_to(root).parts)
@@ -155,10 +158,10 @@ def collect(roots, maxdepth, inventory: set, audio: bool):
             continue
         for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
             rel = Path(dirpath)
-            if skip_path(rel):
+            if not force and skip_path(rel):
                 dirnames[:] = []
                 continue
-            if root != rel and in_git(rel):
+            if not force and root != rel and in_git(rel):
                 dirnames[:] = []
                 continue
             depth = len(rel.relative_to(root).parts)
@@ -184,7 +187,7 @@ def collect(roots, maxdepth, inventory: set, audio: bool):
                 p = rel / fn
                 if p.is_symlink():
                     continue
-                if fn.endswith(".rst.txt"):
+                if RST_TXT_RE.match(fn):
                     files.append((p, "rst.txt"))
                 elif fn in inventory and depth == 0:
                     # Inventory names are only trusted at the top level of
@@ -201,10 +204,9 @@ def collect(roots, maxdepth, inventory: set, audio: bool):
                     files.append((p, "junk-name"))
                 elif any(r.match(fn) for r in DEPTH0_RES) and depth == 0:
                     files.append((p, "junk-family"))
-                elif depth == 0:
-                    m = INV_SUFFIX_RE.match(fn)
-                    if m and m.group(1) + m.group(2) in inventory:
-                        files.append((p, "inventory"))
+                elif (m := INV_SUFFIX_RE.match(fn)) and \
+                        m.group(1) + m.group(2) in inventory:
+                    files.append((p, "inventory"))
                 elif HASH_RE.match(fn):
                     files.append((p, "hash"))
                 elif audio and p.suffix.lower() in AUDIO:
@@ -220,6 +222,10 @@ def main() -> int:
     ap.add_argument("--inventory", default=None)
     ap.add_argument("--audio", action="store_true",
                     help="also quarantine audio files/folders (for Proton mirrors)")
+    ap.add_argument("--force", action="store_true",
+                    help="scan the given roots even inside git repos or "
+                         "protected trees (file_organizer, venvs, Library). "
+                         "Use only for deliberately targeted folders.")
     ap.add_argument("--maxdepth", type=int, default=0,
                     help="limit walk depth (0 = unlimited)")
     ap.add_argument("--quarantine", default=None)
@@ -232,7 +238,8 @@ def main() -> int:
         Path.home() / f"quarantine-{time.strftime('%Y%m%d')}"
     inventory = load_inventory(Path(args.inventory)) if args.inventory else set()
 
-    files, dirs = collect(roots, args.maxdepth, inventory, args.audio)
+    files, dirs = collect(roots, args.maxdepth, inventory, args.audio,
+                          args.force)
     entries = [("file", p, kind) for p, kind in files] + \
               [("dir", p, kind) for p, kind in dirs]
     # Roots can overlap (e.g. ~/dev and ~/dev/misc) — plan each path once.
