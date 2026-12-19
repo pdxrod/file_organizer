@@ -1432,9 +1432,7 @@ def usage(platform):
             "Config: this computer uses config.yaml next to organize — created",
             "from config_template.yaml the first time you run. Change it with",
             "'./organize config' (guided, section by section); if you edit the",
-            "file by hand, use spaces, never tabs. The phone's",
-            "phone_sync_config.yaml is created from the same template's 'phone:'",
-            "section on the phone.",
+            "file by hand, use spaces, never tabs.",
             "",
         ]
     else:

@@ -174,6 +174,32 @@ def _skip_dir_name(name: str) -> bool:
     return name == "file_organizer"
 
 
+# Phone terminals are narrow — wrap phone output at word boundaries so it
+# never breaks mid-word.
+PHONE_WIDTH = 36
+
+
+def _wrap(text: str, width: int = PHONE_WIDTH):
+    """Yield lines of `text` word-wrapped at `width` columns. Words longer
+    than the width stay whole on their own line."""
+    for raw in text.splitlines():
+        raw = raw.rstrip()
+        if not raw:
+            yield ""
+            continue
+        buf, out = "", []
+        for word in raw.split(" "):
+            if buf and len(buf) + 1 + len(word) > width:
+                out.append(buf)
+                buf = word
+            elif buf:
+                buf += " " + word
+            else:
+                buf = word
+        out.append(buf)
+        yield from out
+
+
 def _quarantine_dest(src: Path, quar: Path) -> Path:
     # Strip any leading slash first: joining an absolute path onto quar
     # would silently point back at the source location.
@@ -274,7 +300,7 @@ def plan_conflicts(stamped):
     return rows
 
 
-def sweep(roots, quar: Path, apply: bool, log) -> None:
+def sweep(roots, quar: Path, apply: bool, log, short_paths: bool = False) -> None:
     junk_files, junk_dirs, stamped = plan_sweep(roots)
     conflict_rows = plan_conflicts(stamped)
 
@@ -286,12 +312,17 @@ def sweep(roots, quar: Path, apply: bool, log) -> None:
     log(f"  '# Edit conflict' stamps:  {len(conflict_rows)} "
         f"({renames} rename, {dups} duplicate → Trash, {falls} fallback name)")
 
+    def show(p: Path) -> str:
+        # On the phone the full staging paths are too long for the
+        # screen — show the file names instead.
+        return p.name if short_paths else str(p)
+
     for p, _kind in junk_files:
-        log(f"    [junk      ] {p}")
+        log(f"    [junk      ] {show(p)}")
     for p in junk_dirs:
-        log(f"    [junk-dir  ] {p}")
+        log(f"    [junk-dir  ] {show(p)}")
     for action, p, target, detail in conflict_rows:
-        log(f"    [{action:8s}] {p}")
+        log(f"    [{action:8s}] {show(p)}")
         log(f"               -> {target}  ({detail})")
 
     if not apply:
@@ -374,58 +405,72 @@ def _phone_roots():
 def run_update(orgdir, apply=False, log=print, platform=None) -> int:
     orgdir = Path(orgdir)
     platform = platform or ("phone" if is_android() else "computer")
-    log("=" * 64)
-    log(f"  organize update ({platform}) — {orgdir}")
-    log("=" * 64)
+
+    def _log(msg):
+        # Phones are narrow: wrap at word boundaries so nothing breaks
+        # mid-word. Computers get the messages as they are.
+        if platform == "phone":
+            for line in _wrap(str(msg)):
+                log(line)
+        else:
+            log(msg)
+
+    bar = "=" * (PHONE_WIDTH if platform == "phone" else 64)
+    _log(bar)
+    if platform == "phone":
+        _log("  organize update (phone)")
+    else:
+        _log(f"  organize update ({platform}) — {orgdir}")
+    _log(bar)
 
     # 1. latest code
-    git_pull(orgdir, log)
+    git_pull(orgdir, _log)
 
     # 2. config lockdown (computer)
     if platform == "computer":
-        log("== 2/5  Locking down the config ==")
+        _log("== 2/5  Locking down the config ==")
         cfg = orgdir / "config.yaml"
         guard = orgdir / "tools" / "apply_config_guardrails.py"
         python = shutil.which("python3") or (sys_exec() if _is_python(sys_exec()) else None)
         if cfg.exists() and guard.exists() and python:
             subprocess.run([python, str(guard), str(cfg)])
         elif cfg.exists() and guard.exists():
-            log("  No python3 available — skipping the config lockdown.")
+            _log("  No python3 available — skipping the config lockdown.")
         else:
-            log(f"  No config.yaml/guardrails here — nothing to lock down")
-            log(f"  (this copy lives at {orgdir}).")
+            _log(f"  No config.yaml/guardrails here — nothing to lock down")
+            _log(f"  (this copy lives at {orgdir}).")
     else:
-        log("== 2/5  Config lockdown ==")
-        log("  Phone config (phone_sync_config.yaml) is edited with")
-        log("  './organize config' — the lockdown script is computer-side.")
-        log("  The junk filters in phone_sync/phone_pull are always on.")
+        _log("== 2/5  Settings ==")
+        _log("  This phone's settings are changed with")
+        _log("  './organize config'. The junk filters are")
+        _log("  always on — they cannot be turned off.")
 
     # 3. junk sweep
-    log("== 3/5  Junk sweep ==")
+    _log("== 3/5  Junk sweep ==")
     roots = _computer_roots() if platform == "computer" else _phone_roots()
     if platform == "computer":
         quar = Path.home() / f"quarantine-{time.strftime('%Y%m%d')}"
     else:
         quar = Path("/storage/emulated/0") / \
             f"file_organizer_quarantine-{time.strftime('%Y%m%d')}"
-    sweep(roots, quar, apply, log)
+    sweep(roots, quar, apply, _log, short_paths=(platform == "phone"))
 
     # 4. rebuild the binary (computer only)
     if platform == "computer":
-        log("== 4/5  Rebuilding ./organize ==")
+        _log("== 4/5  Rebuilding ./organize ==")
         build = orgdir / "packaging" / "build_macos.sh"
         if build.exists():
             if apply:
                 subprocess.run(["bash", str(build)])
             else:
-                log("  packaging/build_macos.sh exists — it runs when you")
-                log("  apply ('organize update-real').")
+                _log("  packaging/build_macos.sh exists — it runs when you")
+                _log("  apply ('organize update-real').")
         else:
-            log("  No build script here — running from source (python).")
+            _log("  No build script here — running from source (python).")
 
     # 5. nothing auto-runs it (computer only)
     if platform == "computer":
-        log("== 5/5  Checking nothing auto-runs the organizer ==")
+        _log("== 5/5  Checking nothing auto-runs the organizer ==")
         try:
             running = subprocess.run(
                 ["pgrep", "-fl", "organize"], capture_output=True, text=True
@@ -436,16 +481,16 @@ def run_update(orgdir, apply=False, log=print, platform=None) -> int:
             l for l in running.splitlines() if "pgrep" not in l
         ).strip()
         if running:
-            log(f"  Organizer processes running right now:\n{running}")
+            _log(f"  Organizer processes running right now:\n{running}")
         else:
-            log("  No organizer process running.")
+            _log("  No organizer process running.")
         la_dir = Path.home() / "Library" / "LaunchAgents"
         agents = [p.name for p in la_dir.glob("*organiz*")] \
             if la_dir.is_dir() else []
         if agents:
-            log(f"  LaunchAgents found: {', '.join(agents)}")
+            _log(f"  LaunchAgents found: {', '.join(agents)}")
         else:
-            log("  No organizer LaunchAgents.")
+            _log("  No organizer LaunchAgents.")
         try:
             cron = subprocess.run(
                 ["crontab", "-l"], capture_output=True, text=True
@@ -454,21 +499,20 @@ def run_update(orgdir, apply=False, log=print, platform=None) -> int:
             cron = ""
         cron_lines = [l for l in cron.splitlines() if "organiz" in l]
         if cron_lines:
-            log("  Cron entries: " + "; ".join(cron_lines))
+            _log("  Cron entries: " + "; ".join(cron_lines))
         else:
-            log("  No organizer cron entries.")
+            _log("  No organizer cron entries.")
 
-    log("")
+    _log("")
     if platform == "phone":
-        log("All done. The phone's file_organizer_staging folder was swept")
-        log("of flood junk (torch docs, hash names, sync-conflict stamps),")
-        log("and phone_sync now skips those names when copying to Proton")
-        log("Drive, so they cannot come back. Plug the phone in and run")
-        log("'./organize auto' on the computer to collect the real files.")
+        _log("All done. The junk files are off this phone,")
+        _log("and new ones are skipped automatically.")
+        _log("Plug the phone into your computer and run")
+        _log("'./organize auto' there to collect your files.")
     else:
-        log("All done. The phone's file_organizer_staging folder should be")
-        log("cleared on the phone too ('./organize update' there), so the")
-        log("flood stays stopped.")
+        _log("All done. The phone's file_organizer_staging folder should be")
+        _log("cleared on the phone too ('./organize update' there), so the")
+        _log("flood stays stopped.")
     return 0
 
 
