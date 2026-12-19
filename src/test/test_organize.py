@@ -275,13 +275,13 @@ class UsageTests(unittest.TestCase):
         self.assertIn("config_template.yaml", organize.usage("computer"))
         self.assertIn("phone_sync_config.yaml", organize.usage("phone"))
 
-    def test_computer_usage_says_phone_config_is_created_on_the_phone(self):
+    def test_computer_usage_does_not_discuss_phone_config_creation(self):
         text = organize.usage("computer")
-        self.assertIn("phone_sync_config.yaml", text)
-        self.assertIn("section on the phone", text)
-        # Regression: a computer run only ever creates config.yaml, so the
-        # old "Both are created ... the first time you run" claim is gone.
-        self.assertNotIn("Both are created", text)
+        # The phone config file is the phone's business — the computer
+        # usage text no longer claims it is created from the template.
+        self.assertNotIn("phone_sync_config.yaml", text)
+        self.assertNotIn("section on the phone", text)
+        self.assertNotIn("same template's", text)
 
     def test_phone_usage_says_config_is_changed_with_the_editor(self):
         text = organize.usage("phone")
