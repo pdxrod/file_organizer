@@ -57,7 +57,25 @@ JUNK_DIR_NAMES = frozenset(
     {"_sources", "_modules", "_static", "_images", "generated"}
 )
 
+JUNK_DEPTH0_RES = (
+    # Browser/profile families that ALSO exist inside real databases
+    # (e.g. Bitcoin's LevelDB CURRENT/LOCK/*.ldb) — junk only when they
+    # sit loose at the top of a folder, never nested inside a project.
+    _CURRENT,
+    _LOCK,
+    _LDB,
+    _DB_UUID,
+)
+
 
 def is_junk_name(name: str) -> bool:
     """True when `name` (a file name, no path) is flood junk."""
     return any(rx.match(name) for rx in JUNK_NAME_RES)
+
+
+def is_deep_junk_name(name: str) -> bool:
+    """Junk families that stay junk at any depth (excludes the
+    depth-0-only families in JUNK_DEPTH0_RES)."""
+    return any(
+        rx.match(name) for rx in JUNK_NAME_RES if rx not in JUNK_DEPTH0_RES
+    )

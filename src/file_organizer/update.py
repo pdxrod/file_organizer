@@ -35,7 +35,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from file_organizer.junk_names import JUNK_DIR_NAMES, is_junk_name
+from file_organizer.junk_names import JUNK_DIR_NAMES, is_deep_junk_name, is_junk_name
 
 # ── platform ────────────────────────────────────────────────────────────────
 
@@ -108,10 +108,17 @@ def git_pull(orgdir: Path, log) -> None:
         return
     stashed = False
     try:
-        if subprocess.run(
+        status = subprocess.run(
             [git, "-C", str(orgdir), "status", "--porcelain"],
             capture_output=True, text=True,
-        ).stdout.strip():
+        ).stdout
+        # Only TRACKED changes are stashed — untracked files (backups,
+        # local config) are left alone and never trigger a stash.
+        tracked_changes = [
+            line for line in status.splitlines()
+            if line.strip() and not line.startswith("??")
+        ]
+        if tracked_changes:
             log("  Local changes detected — stashing before the update.")
             subprocess.run(
                 [git, "-C", str(orgdir), "stash", "push", "-m",
@@ -227,7 +234,9 @@ def plan_sweep(roots):
                 canon = _canonical_of(fn)
                 if canon is not None:
                     stamped.append((p, canon))
-                elif is_junk_name(fn):
+                elif depth == 0 and is_junk_name(fn):
+                    junk_files.append((p, "junk"))
+                elif depth > 0 and is_deep_junk_name(fn):
                     junk_files.append((p, "junk"))
     return junk_files, junk_dirs, stamped
 
