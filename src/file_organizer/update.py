@@ -605,9 +605,8 @@ def run_update(orgdir, apply=False, log=print, platform=None) -> int:
         log("  No organizer cron entries.")
 
     log("")
-    log("All done. The phone's file_organizer_staging folder should be")
-    log("cleared on the phone too ('./organize update' there), so the")
-    log("flood stays stopped.")
+    log("All done. Run './organize update' on the phone too, and it will")
+    log("clear the same clutter there, so it stops building up.")
     return 0
 
 
