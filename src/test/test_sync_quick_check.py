@@ -525,5 +525,100 @@ class ChunkExcludeTests(unittest.TestCase):
         self.assertEqual(len(final_kwargs["exclude_subdirs"]), 34)
 
 
+class ChunkQuickCheckTests(unittest.TestCase):
+    """Per-chunk quick checks: unchanged subfolders of a chunked sync are
+    skipped without an rsync run, and the final loose-files run is skipped
+    when the top-level files already match."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="quick_check_chunk_"))
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+
+    def _engine(self, raw=None):
+        cfg = {"exclude_patterns": [".git", "*.pyc"]}
+        cfg.update(raw or {})
+        return sync_engine.SyncEngine(StubConfig(cfg))
+
+    def _mk_pair(self, files=True):
+        src = self.tmp / "src"
+        tgt = self.tmp / "tgt"
+        for i in range(34):
+            (src / f"d{i}").mkdir(parents=True, exist_ok=True)
+            (tgt / f"d{i}").mkdir(parents=True, exist_ok=True)
+            if files:
+                _write(src / f"d{i}" / "f.txt", mtime=100 + i)
+                _write(tgt / f"d{i}" / "f.txt", mtime=100 + i)
+        return src, tgt
+
+    def test_unchanged_chunks_and_loose_files_are_skipped(self):
+        src, tgt = self._mk_pair()
+        _write(src / "loose.txt", mtime=500)
+        _write(tgt / "loose.txt", mtime=500)
+        engine = self._engine()
+        with mock.patch.object(
+            engine, "_run_rsync", return_value=True
+        ) as run:
+            ok = engine._run_rsync_many(src, tgt)
+        self.assertTrue(ok)
+        run.assert_not_called()
+
+    def test_only_changed_chunk_runs(self):
+        src, tgt = self._mk_pair()
+        _write(src / "d5" / "new.txt", mtime=999)
+        engine = self._engine()
+        with mock.patch.object(
+            engine, "_run_rsync", return_value=True
+        ) as run:
+            ok = engine._run_rsync_many(src, tgt)
+        self.assertTrue(ok)
+        self.assertEqual(run.call_count, 1)
+        self.assertEqual(Path(run.call_args[0][0]).name, "d5")
+
+    def test_new_loose_file_runs_top_level_rsync(self):
+        src, tgt = self._mk_pair()
+        _write(src / "loose.txt", mtime=500)
+        _write(tgt / "loose.txt", mtime=500)
+        _write(src / "newloose.txt", mtime=600)
+        engine = self._engine()
+        with mock.patch.object(
+            engine, "_run_rsync", return_value=True
+        ) as run:
+            ok = engine._run_rsync_many(src, tgt)
+        self.assertTrue(ok)
+        self.assertEqual(run.call_count, 1)
+        _args, kwargs = run.call_args
+        self.assertEqual(kwargs["exclude_subdirs"],
+                         sorted(f"d{i}" for i in range(34)))
+
+    def test_missing_target_chunk_still_runs(self):
+        src, tgt = self._mk_pair()
+        shutil.rmtree(tgt / "d5")
+        engine = self._engine()
+        with mock.patch.object(
+            engine, "_run_rsync", return_value=True
+        ) as run:
+            engine._run_rsync_many(src, tgt)
+        self.assertEqual(run.call_count, 1)
+        self.assertEqual(Path(run.call_args[0][0]).name, "d5")
+
+    def test_quick_check_disabled_runs_everything(self):
+        src, tgt = self._mk_pair()
+        engine = self._engine({"sync_quick_check": False})
+        with mock.patch.object(
+            engine, "_run_rsync", return_value=True
+        ) as run:
+            engine._run_rsync_many(src, tgt)
+        self.assertEqual(run.call_count, 35)
+
+    def test_shallow_index_lists_only_loose_files(self):
+        src, _tgt = self._mk_pair()
+        _write(src / "loose.txt", mtime=500)
+        engine = self._engine()
+        idx = engine._walk_index(src, shallow=True)
+        self.assertEqual(idx, {
+            "loose.txt": ("f", 0o644, 4, 500),
+        })
+
+
 if __name__ == "__main__":
     unittest.main()

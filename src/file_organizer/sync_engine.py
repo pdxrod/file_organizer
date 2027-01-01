@@ -635,14 +635,32 @@ class SyncEngine:
         logger.info("Chunked sync: %d subfolders of %s", len(subdirs), source)
         all_ok = True
         for name in subdirs:
+            chunk_source = source / name
+            chunk_target = target / name
+            if (self._quick_check and not delete
+                    and self._quick_check_skip(
+                        chunk_source, chunk_target, size_only)):
+                logger.info(
+                    "Quick check: unchanged — skipped %s → %s",
+                    chunk_source, chunk_target,
+                )
+                continue
             ok = self._run_rsync(
-                source / name, target / name, delete=delete,
+                chunk_source, chunk_target, delete=delete,
                 size_only=size_only,
             )
             if not ok:
                 all_ok = False
         # Loose files at the top level (the subfolders are excluded here so
         # their contents are not transferred twice).
+        if (self._quick_check and not delete
+                and self._quick_check_skip(
+                    source, target, size_only, shallow=True)):
+            logger.info(
+                "Quick check: top-level files unchanged — skipped "
+                "%s → %s", source, target,
+            )
+            return all_ok
         ok = self._run_rsync(
             source, target, delete=delete, exclude_subdirs=subdirs,
             size_only=size_only,
@@ -663,7 +681,7 @@ class SyncEngine:
                 count += 1
         return count
 
-    def _walk_index(self, root: Path) -> "Optional[dict]":
+    def _walk_index(self, root: Path, shallow: bool = False) -> "Optional[dict]":
         """Index one side of a pair for the quick check.
 
         Returns {relpath: entry} where relpath is posix-relative:
@@ -675,6 +693,11 @@ class SyncEngine:
         (patterns that can't be matched exactly make the matcher invalid).
         Special files (fifos etc.) are ignored — rsync skips them too
         without --specials.
+
+        With shallow=True only the loose entries directly inside root are
+        indexed — no descent and no directory entries. Used for the final
+        "loose files" rsync of a chunked sync, which also only touches the
+        top level (its subfolders are excluded from that run).
 
         Returns None when the index can't be trusted (invalid patterns,
         I/O errors) — the caller then runs rsync as usual.
@@ -700,6 +723,9 @@ class SyncEngine:
                     )
                     if matcher.matches(rel, is_dir=True):
                         continue
+                    if shallow:
+                        continue  # shallow: dirs are neither compared
+                                  # nor descended into
                     p = dirpath_p / name
                     try:
                         st = os.lstat(str(p))
@@ -773,6 +799,26 @@ class SyncEngine:
                 return True
         return False
 
+    def _quick_check_skip(self, source: Path, target: Path,
+                          size_only: bool = None,
+                          shallow: bool = False) -> bool:
+        """True when a quick-check comparison says the target already has
+        everything from the source, so the rsync run can be skipped.
+
+        Mirrors the pair-level check in run_all_sync_pairs but works on
+        any folder pair — used per chunk subfolder and for the loose-file
+        run of a chunked sync, where the pair-level walk would otherwise
+        force a full (slow) cloud-mount scan. Never skips when either
+        index can't be trusted — the caller then runs rsync as usual.
+        """
+        idx_src = self._walk_index(source, shallow=shallow)
+        if idx_src is None:
+            return False
+        idx_tgt = self._walk_index(target, shallow=shallow)
+        if idx_tgt is None:
+            return False
+        return not self._needs_sync(idx_src, idx_tgt, size_only)
+
     def sync_bidirectional(self, folder_a: Path, folder_b: Path,
                            size_only: bool = None) -> dict:
         """Bidirectional sync: copy new/changed files in both directions."""
@@ -796,6 +842,23 @@ class SyncEngine:
         return self._run_rsync_many(
             source, target, delete=delete, size_only=size_only
         )
+
+    def _will_chunk(self, folder: Path) -> bool:
+        """True when syncing folder will split into per-subfolder rsync runs.
+
+        Mirrors the decision in _run_rsync_many so callers can skip the
+        whole-tree quick-check walk (slow on cloud mounts — a single walk
+        of a Proton folder can stall for minutes) for pairs that are
+        checked per subfolder inside _run_rsync_many instead.
+        """
+        if not self._chunk_subfolders:
+            return False
+        try:
+            if not folder.is_dir():
+                return False
+            return len(self._sync_subdirs(folder)) > self._chunk_subfolders
+        except OSError:
+            return False
 
     def run_all_sync_pairs(self) -> dict:
         """Run all configured sync pairs. Returns summary dict."""
@@ -827,7 +890,13 @@ class SyncEngine:
             # for archives that have been copied across machines for years.
             size_only = bool(pair.get("size_only", self._size_only))
             skip_a_to_b = skip_b_to_a = False
-            if self._quick_check:
+            # Chunked pairs are quick-checked per subfolder inside
+            # _run_rsync_many instead — the whole-tree walk here is both
+            # redundant and slow on cloud mounts (it can stall for
+            # minutes on a single Proton folder).
+            if self._quick_check and not (
+                self._will_chunk(folder_a) or self._will_chunk(folder_b)
+            ):
                 idx_a = self._walk_index(folder_a)
                 idx_b = self._walk_index(folder_b)
                 if idx_a is not None and idx_b is not None:
@@ -916,7 +985,9 @@ class SyncEngine:
 
             size_only = bool(pair.get("size_only", self._size_only))
             skip = False
-            if self._quick_check:
+            # Chunked sources are quick-checked per subfolder inside
+            # _run_rsync_many instead (see the bidirectional note above).
+            if self._quick_check and not self._will_chunk(source):
                 idx_src = self._walk_index(source)
                 idx_tgt = self._walk_index(target)
                 if idx_src is not None and idx_tgt is not None:
