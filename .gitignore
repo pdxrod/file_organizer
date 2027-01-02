@@ -177,3 +177,6 @@ mkdocs-material-insiders
 # Installer build artifacts (packaging/build_*.sh / .ps1)
 build/
 dist/
+
+# deletion manifest written by tools/cleanup_cloud_drive.py
+cleanup_cloud_drive.deleted.log
